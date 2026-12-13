@@ -1,0 +1,15 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: default
+  namespace: argocd
+spec:
+  description: Restricted default project - explicit project assignment required
+
+  sourceRepos: []
+  destinations: []
+  clusterResourceWhitelist: []
+
+  namespaceResourceBlacklist:
+    - group: '*'
+      kind: '*'
