@@ -1,0 +1,27 @@
+# Local environment configuration
+.env
+.env.*
+!.env.example
+
+# Credentials and private keys
+*.key
+*.pem
+*.kubeconfig
+kubeconfig
+cosign.key
+secrets.local.yaml
+
+# Generated files
+*.log
+*.tmp
+tmp/
+artifacts/
+
+# Editor configuration
+.idea/
+.vscode/
+*.swp
+
+# Operating system files
+.DS_Store
+Thumbs.db
