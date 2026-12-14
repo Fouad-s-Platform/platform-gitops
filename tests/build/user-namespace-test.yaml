@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: user-namespace-test
+  namespace: platform-ci
+spec:
+  hostUsers: false
+  automountServiceAccountToken: false
+  restartPolicy: Never
+
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    seccompProfile:
+      type: RuntimeDefault
+
+  containers:
+    - name: validate
+      image: busybox:1.37
+      command:
+        - /bin/sh
+        - -c
+        - |
+          set -eu
+          echo "Process identity:"
+          id
+          echo "User namespace UID mapping:"
+          cat /proc/self/uid_map
+          echo "User namespace GID mapping:"
+          cat /proc/self/gid_map
+
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - ALL
+
+      resources:
+        requests:
+          cpu: 20m
+          memory: 32Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
