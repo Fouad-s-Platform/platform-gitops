@@ -1,0 +1,42 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: hello
+  namespace: platform-ci
+spec:
+  description: Validate secure Tekton task execution.
+
+  params:
+    - name: message
+      type: string
+      default: "Welcome to Fouad's Platform"
+
+  steps:
+    - name: print-message
+      image: busybox:1.37
+      env:
+        - name: MESSAGE
+          value: $(params.message)
+
+      script: |
+        #!/bin/sh
+        set -eu
+        printf '%s\n' "$MESSAGE"
+
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - ALL
+        seccompProfile:
+          type: RuntimeDefault
+
+      computeResources:
+        requests:
+          cpu: 20m
+          memory: 32Mi
+        limits:
+          cpu: 100m
+          memory: 64Mi
