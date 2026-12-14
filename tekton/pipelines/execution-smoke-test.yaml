@@ -1,0 +1,29 @@
+apiVersion: tekton.dev/v1
+kind: Pipeline
+metadata:
+  name: execution-smoke-test
+  namespace: platform-ci
+spec:
+  description: Validate sequential Task orchestration and parameter propagation.
+
+  params:
+    - name: message
+      type: string
+      default: "Validating CI pipeline execution"
+
+  tasks:
+    - name: initialize
+      taskRef:
+        name: hello
+      params:
+        - name: message
+          value: "Initializing CI pipeline"
+
+    - name: validate
+      runAfter:
+        - initialize
+      taskRef:
+        name: hello
+      params:
+        - name: message
+          value: $(params.message)
