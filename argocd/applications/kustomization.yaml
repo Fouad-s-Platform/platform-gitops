@@ -5,4 +5,3 @@ resources:
   - kubernetes-foundation.yaml
   - tekton-pipelines.yaml
   - tekton-execution.yaml
-  - tekton-build-execution.yaml
