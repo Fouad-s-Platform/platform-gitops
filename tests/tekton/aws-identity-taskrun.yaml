@@ -1,0 +1,67 @@
+apiVersion: tekton.dev/v1
+kind: TaskRun
+metadata:
+  name: aws-identity-test
+  namespace: platform-ci
+spec:
+  serviceAccountName: pipeline-runner
+
+  podTemplate:
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 10001
+      fsGroup: 10001
+      seccompProfile:
+        type: RuntimeDefault
+
+  taskSpec:
+    steps:
+      - name: validate-identity
+        image: public.ecr.aws/aws-cli/aws-cli:2.27.41
+
+        env:
+          - name: AWS_REGION
+            value: eu-north-1
+          - name: AWS_DEFAULT_REGION
+            value: eu-north-1
+          - name: AWS_EC2_METADATA_DISABLED
+            value: "true"
+          - name: AWS_PAGER
+            value: ""
+          - name: HOME
+            value: /tmp
+
+        script: |
+          #!/bin/sh
+          set -eu
+
+          echo "Validating AWS workload identity..."
+
+          aws sts get-caller-identity
+
+          echo "Validating ECR authentication..."
+
+          aws ecr get-login-password \
+            --region "$AWS_REGION" > /dev/null
+
+          echo "ECR authentication successful."
+
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 10001
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+              - ALL
+          seccompProfile:
+            type: RuntimeDefault
+
+        computeResources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            cpu: 250m
+            memory: 256Mi
+
+  timeout: 5m

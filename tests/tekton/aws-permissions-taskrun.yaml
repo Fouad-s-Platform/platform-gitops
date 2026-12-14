@@ -1,0 +1,100 @@
+apiVersion: tekton.dev/v1
+kind: TaskRun
+metadata:
+  name: aws-permissions-test
+  namespace: platform-ci
+spec:
+  serviceAccountName: pipeline-runner
+
+  podTemplate:
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 10001
+      fsGroup: 10001
+      seccompProfile:
+        type: RuntimeDefault
+
+  taskSpec:
+    steps:
+      - name: validate-permissions
+        image: public.ecr.aws/aws-cli/aws-cli:2.27.41
+
+        env:
+          - name: AWS_DEFAULT_REGION
+            value: eu-north-1
+          - name: AWS_EC2_METADATA_DISABLED
+            value: "true"
+          - name: AWS_PAGER
+            value: ""
+          - name: HOME
+            value: /tmp
+
+        script: |
+          #!/bin/sh
+          set -eu
+
+          expect_denied() {
+            if output=$("$@" 2>&1); then
+              echo "FAIL: Unauthorized operation succeeded"
+              exit 1
+            fi
+
+            case "$output" in
+              *AccessDenied*|*UnauthorizedOperation*)
+                echo "PASS: Operation correctly denied"
+                ;;
+              *)
+                echo "FAIL: Unexpected error"
+                echo "$output"
+                exit 1
+                ;;
+            esac
+          }
+
+          echo "Testing authorized repository access..."
+
+          aws ecr batch-check-layer-availability \
+            --repository-name fouads-platform/dev/ci-sandbox \
+            --layer-digests "sha256:$(printf '%064d' 0)"
+
+          echo "PASS: Sandbox repository accessible"
+
+          echo "Testing unauthorized repository access..."
+
+          expect_denied aws ecr batch-check-layer-availability \
+            --repository-name unauthorized-repository \
+            --layer-digests "sha256:$(printf '%064d' 0)"
+
+          echo "Testing unauthorized IAM access..."
+
+          expect_denied aws iam list-roles
+
+          echo "Testing unauthorized EC2 access..."
+
+          expect_denied aws ec2 describe-instances
+
+          echo "Testing unauthorized S3 access..."
+
+          expect_denied aws s3api list-buckets
+
+          echo "All permission checks passed."
+
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 10001
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+              - ALL
+          seccompProfile:
+            type: RuntimeDefault
+
+        computeResources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            cpu: 250m
+            memory: 256Mi
+
+  timeout: 5m
