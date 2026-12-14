@@ -1,0 +1,24 @@
+apiVersion: tekton.dev/v1
+kind: TaskRun
+metadata:
+  name: hello-test
+  namespace: platform-ci
+spec:
+  serviceAccountName: pipeline-runner
+
+  taskRef:
+    name: hello
+
+  params:
+    - name: message
+      value: "Fouad's Platform CI execution validated"
+
+  podTemplate:
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 10001
+      fsGroup: 10001
+      seccompProfile:
+        type: RuntimeDefault
+
+  timeout: 5m
