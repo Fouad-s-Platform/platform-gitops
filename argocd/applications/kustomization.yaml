@@ -4,3 +4,4 @@ kind: Kustomization
 resources:
   - kubernetes-foundation.yaml
   - tekton-pipelines.yaml
+  - tekton-execution.yaml
