@@ -1,0 +1,26 @@
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  name: execution-smoke-test-run
+  namespace: platform-ci
+spec:
+  pipelineRef:
+    name: execution-smoke-test
+
+  params:
+    - name: message
+      value: "CI pipeline execution successfully validated"
+
+  taskRunTemplate:
+    serviceAccountName: pipeline-runner
+
+    podTemplate:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+
+  timeouts:
+    pipeline: 5m
