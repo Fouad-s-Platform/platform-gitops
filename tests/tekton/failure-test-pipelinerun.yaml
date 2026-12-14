@@ -1,0 +1,55 @@
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  name: execution-failure-test
+  namespace: platform-ci
+spec:
+  taskRunTemplate:
+    serviceAccountName: pipeline-runner
+    podTemplate:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+
+  timeouts:
+    pipeline: 5m
+
+  pipelineSpec:
+    tasks:
+      - name: simulate-failure
+        taskSpec:
+          steps:
+            - name: fail
+              image: busybox:1.37
+              script: |
+                #!/bin/sh
+                echo "Simulating CI validation failure"
+                exit 1
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 10001
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                seccompProfile:
+                  type: RuntimeDefault
+              computeResources:
+                requests:
+                  cpu: 20m
+                  memory: 32Mi
+                limits:
+                  cpu: 100m
+                  memory: 64Mi
+
+      - name: validate
+        runAfter:
+          - simulate-failure
+        taskRef:
+          name: hello
+        params:
+          - name: message
+            value: "This Task should never execute"
