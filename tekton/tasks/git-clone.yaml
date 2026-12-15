@@ -67,7 +67,9 @@ spec:
 
         cd "$SOURCE_PATH"
 
-        git init
+        git config --global --add safe.directory "$SOURCE_PATH"
+
+        git init --initial-branch=main
         git remote add origin "$REPOSITORY_URL"
 
         git fetch --depth=1 -- origin "$REVISION"
