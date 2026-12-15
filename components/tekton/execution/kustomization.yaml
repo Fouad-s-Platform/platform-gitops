@@ -6,3 +6,4 @@ resources:
   - serviceaccount.yaml
   - ../../../tekton/tasks
   - ../../../tekton/pipelines
+  - build-serviceaccount.yaml

@@ -1,0 +1,75 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: build-image
+  namespace: platform-ci
+spec:
+  description: Build a container image and export it as a local OCI archive.
+
+  params:
+    - name: dockerfile
+      type: string
+      default: Dockerfile
+
+  workspaces:
+    - name: source
+      description: Application source code.
+      readOnly: true
+
+    - name: artifacts
+      description: Generated container image artifacts.
+
+  steps:
+    - name: build
+      image: moby/buildkit@sha256:0d706fe3ed5604c894881c3c2b15a15f786f90520c3e40d3954b93c03db52585
+
+      env:
+        - name: BUILDKITD_FLAGS
+          value: >-
+            --oci-worker-no-process-sandbox
+            --oci-worker-snapshotter=native
+
+        - name: AWS_EC2_METADATA_DISABLED
+          value: "true"
+
+        - name: DOCKERFILE
+          value: $(params.dockerfile)
+
+      securityContext:
+        privileged: false
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: Unconfined
+
+      script: |
+        #!/bin/sh
+        set -eu
+
+        buildctl-daemonless.sh build \
+          --frontend dockerfile.v0 \
+          --local context="$(workspaces.source.path)" \
+          --local dockerfile="$(workspaces.source.path)" \
+          --opt filename="$DOCKERFILE" \
+          --output type=oci,dest="$(workspaces.artifacts.path)/image.tar"
+
+        ls -lh "$(workspaces.artifacts.path)/image.tar"
+
+        echo "Container image build successful."
+
+      computeResources:
+        requests:
+          cpu: 100m
+          memory: 256Mi
+        limits:
+          cpu: "1"
+          memory: 1Gi
+
+      volumeMounts:
+        - name: buildkit-state
+          mountPath: /home/user/.local/share/buildkit
+
+  volumes:
+    - name: buildkit-state
+      emptyDir: {}
