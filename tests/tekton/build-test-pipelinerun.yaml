@@ -1,0 +1,146 @@
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  name: build-test
+  namespace: platform-ci
+spec:
+  taskRunTemplate:
+    serviceAccountName: build-runner
+    podTemplate:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+
+  timeouts:
+    pipeline: 10m
+
+  pipelineSpec:
+    workspaces:
+      - name: shared-data
+
+    tasks:
+      - name: prepare-source
+        workspaces:
+          - name: data
+            workspace: shared-data
+
+        taskSpec:
+          workspaces:
+            - name: data
+
+          steps:
+            - name: prepare
+              image: busybox:1.37
+
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+
+              script: |
+                #!/bin/sh
+                set -eu
+
+                mkdir -p "$(workspaces.data.path)/source"
+                mkdir -p "$(workspaces.data.path)/artifacts"
+
+                cat > "$(workspaces.data.path)/source/Dockerfile" <<'EOF'
+                FROM busybox:1.37
+                RUN echo "Fouad's Platform" > /message.txt
+                USER 10001:10001
+                CMD ["cat", "/message.txt"]
+                EOF
+
+                echo "Source preparation successful."
+
+              computeResources:
+                requests:
+                  cpu: 20m
+                  memory: 32Mi
+                limits:
+                  cpu: 100m
+                  memory: 64Mi
+
+      - name: build
+        runAfter:
+          - prepare-source
+
+        taskRef:
+          name: build-image
+
+        workspaces:
+          - name: source
+            workspace: shared-data
+            subPath: source
+
+          - name: artifacts
+            workspace: shared-data
+            subPath: artifacts
+
+      - name: validate-artifact
+        runAfter:
+          - build
+
+        workspaces:
+          - name: artifacts
+            workspace: shared-data
+            subPath: artifacts
+
+        taskSpec:
+          workspaces:
+            - name: artifacts
+              readOnly: true
+
+          steps:
+            - name: validate
+              image: busybox:1.37
+
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+
+              script: |
+                #!/bin/sh
+                set -eu
+
+                ARCHIVE="$(workspaces.artifacts.path)/image.tar"
+
+                test -s "$ARCHIVE"
+
+                tar -tf "$ARCHIVE" > /tmp/archive-contents
+
+                cat /tmp/archive-contents
+
+                grep -qx 'oci-layout' /tmp/archive-contents
+                grep -qx 'index.json' /tmp/archive-contents
+                grep -q '^blobs/sha256/' /tmp/archive-contents
+
+                sha256sum "$ARCHIVE"
+
+                echo "SUCCESS: OCI artifact sharing validated."
+
+              computeResources:
+                requests:
+                  cpu: 20m
+                  memory: 32Mi
+                limits:
+                  cpu: 100m
+                  memory: 64Mi
+
+  workspaces:
+    - name: shared-data
+      volumeClaimTemplate:
+        spec:
+          storageClassName: gp3
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 2Gi
