@@ -1,0 +1,64 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: python-test
+  namespace: platform-ci
+spec:
+  description: Install Python dependencies and execute application tests.
+
+  workspaces:
+    - name: source
+      description: Application source code.
+      readOnly: true
+
+  steps:
+    - name: test
+      image: python:3.13-slim
+
+      env:
+        - name: HOME
+          value: /tmp
+        - name: PIP_NO_CACHE_DIR
+          value: "1"
+        - name: PIP_DISABLE_PIP_VERSION_CHECK
+          value: "1"
+        - name: PYTHONDONTWRITEBYTECODE
+          value: "1"
+        - name: AWS_EC2_METADATA_DISABLED
+          value: "true"
+
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - ALL
+        seccompProfile:
+          type: RuntimeDefault
+
+      script: |
+        #!/bin/sh
+        set -eu
+
+        cd "$(workspaces.source.path)"
+
+        python -m venv /tmp/venv
+
+        . /tmp/venv/bin/activate
+
+        pip install -r requirements.txt
+        pip install -r requirements-dev.txt
+
+        python -m pytest -v -p no:cacheprovider
+
+        echo "Application tests successful."
+
+      computeResources:
+        requests:
+          cpu: 100m
+          memory: 128Mi
+        limits:
+          cpu: 500m
+          memory: 512Mi

@@ -5,3 +5,4 @@ resources:
   - hello.yaml
   - build-image.yaml
   - git-clone.yaml
+  - python-test.yaml
