@@ -1,0 +1,149 @@
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  name: python-quality-test
+  namespace: platform-ci
+spec:
+  taskRunTemplate:
+    serviceAccountName: build-runner
+    podTemplate:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+
+  timeouts:
+    pipeline: 10m
+
+  pipelineSpec:
+    params:
+      - name: expected-value
+        type: string
+        default: "4"
+
+    workspaces:
+      - name: shared-data
+
+    tasks:
+      - name: prepare-source
+        params:
+          - name: expected-value
+            value: $(params.expected-value)
+
+        workspaces:
+          - name: data
+            workspace: shared-data
+
+        taskSpec:
+          params:
+            - name: expected-value
+              type: string
+
+          workspaces:
+            - name: data
+
+          steps:
+            - name: prepare
+              image: busybox:1.37
+
+              env:
+                - name: EXPECTED_VALUE
+                  value: $(params.expected-value)
+
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+
+              script: |
+                #!/bin/sh
+                set -eu
+
+                cd "$(workspaces.data.path)"
+
+                mkdir -p source artifacts
+                cd source
+
+                cat > app.py <<'EOF'
+                def add(a, b):
+                    return a + b
+
+                if __name__ == "__main__":
+                    print(add(2, 2))
+                EOF
+
+                cat > test_app.py <<'EOF'
+                from app import add
+                EOF
+
+                printf '\ndef test_add():\n    assert str(add(2, 2)) == "%s"\n' \
+                  "$EXPECTED_VALUE" >> test_app.py
+
+                touch requirements.txt
+
+                echo "pytest==8.3.5" > requirements-dev.txt
+
+                cat > Dockerfile <<'EOF'
+                FROM python:3.13-slim
+                WORKDIR /app
+                COPY app.py .
+                USER 10001:10001
+                CMD ["python", "app.py"]
+                EOF
+
+                echo "Test application prepared."
+
+              computeResources:
+                requests:
+                  cpu: 20m
+                  memory: 32Mi
+                limits:
+                  cpu: 100m
+                  memory: 64Mi
+
+      - name: test
+        runAfter:
+          - prepare-source
+
+        taskRef:
+          name: python-test
+
+        workspaces:
+          - name: source
+            workspace: shared-data
+            subPath: source
+
+      - name: build
+        runAfter:
+          - test
+
+        taskRef:
+          name: build-image
+
+        workspaces:
+          - name: source
+            workspace: shared-data
+            subPath: source
+
+          - name: artifacts
+            workspace: shared-data
+            subPath: artifacts
+
+  params:
+    - name: expected-value
+      value: "4"
+
+  workspaces:
+    - name: shared-data
+      volumeClaimTemplate:
+        spec:
+          storageClassName: gp3
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 2Gi
