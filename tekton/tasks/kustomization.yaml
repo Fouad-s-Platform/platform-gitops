@@ -4,3 +4,4 @@ kind: Kustomization
 resources:
   - hello.yaml
   - build-image.yaml
+  - git-clone.yaml

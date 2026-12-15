@@ -1,0 +1,91 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: git-clone
+  namespace: platform-ci
+spec:
+  description: Clone a Git repository and resolve the requested revision.
+
+  params:
+    - name: url
+      type: string
+      description: Git repository HTTPS URL.
+
+    - name: revision
+      type: string
+      description: Git branch, tag or commit SHA.
+
+  workspaces:
+    - name: source
+      description: Workspace containing the cloned source code.
+
+  results:
+    - name: commit
+      type: string
+      description: Resolved Git commit SHA.
+
+  steps:
+    - name: clone
+      image: alpine/git:2.49.1
+
+      env:
+        - name: REPOSITORY_URL
+          value: $(params.url)
+        - name: REVISION
+          value: $(params.revision)
+        - name: SOURCE_PATH
+          value: $(workspaces.source.path)
+        - name: HOME
+          value: /tmp
+        - name: GIT_TERMINAL_PROMPT
+          value: "0"
+        - name: AWS_EC2_METADATA_DISABLED
+          value: "true"
+
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - ALL
+        seccompProfile:
+          type: RuntimeDefault
+
+      script: |
+        #!/bin/sh
+        set -eu
+
+        case "$REPOSITORY_URL" in
+          https://*) ;;
+          *)
+            echo "ERROR: Only HTTPS repository URLs are supported."
+            exit 1
+            ;;
+        esac
+
+        cd "$SOURCE_PATH"
+
+        git init
+        git remote add origin "$REPOSITORY_URL"
+
+        git fetch --depth=1 -- origin "$REVISION"
+        git checkout --detach FETCH_HEAD
+
+        COMMIT_SHA="$(git rev-parse HEAD)"
+
+        printf '%s' "$COMMIT_SHA" > "$(results.commit.path)"
+
+        echo "Repository: $REPOSITORY_URL"
+        echo "Requested revision: $REVISION"
+        echo "Resolved commit: $COMMIT_SHA"
+        echo "Source retrieval successful."
+
+      computeResources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          cpu: 250m
+          memory: 256Mi
