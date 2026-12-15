@@ -1,0 +1,125 @@
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  name: git-clone-test
+  namespace: platform-ci
+spec:
+  taskRunTemplate:
+    serviceAccountName: build-runner
+    podTemplate:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+
+  timeouts:
+    pipeline: 5m
+
+  pipelineSpec:
+    params:
+      - name: url
+        type: string
+      - name: revision
+        type: string
+
+    workspaces:
+      - name: source
+
+    tasks:
+      - name: clone
+        taskRef:
+          name: git-clone
+        params:
+          - name: url
+            value: $(params.url)
+          - name: revision
+            value: $(params.revision)
+        workspaces:
+          - name: source
+            workspace: source
+
+      - name: validate
+        runAfter:
+          - clone
+
+        params:
+          - name: commit
+            value: $(tasks.clone.results.commit)
+          - name: expected-commit
+            value: $(params.revision)
+
+        workspaces:
+          - name: source
+            workspace: source
+
+        taskSpec:
+          params:
+            - name: commit
+              type: string
+            - name: expected-commit
+              type: string
+
+          workspaces:
+            - name: source
+              readOnly: true
+
+          steps:
+            - name: validate
+              image: busybox:1.37
+
+              env:
+                - name: COMMIT_SHA
+                  value: $(params.commit)
+                - name: EXPECTED_COMMIT
+                  value: $(params.expected-commit)
+
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+
+              script: |
+                #!/bin/sh
+                set -eu
+
+                cd "$(workspaces.source.path)"
+
+                test -f tekton/tasks/git-clone.yaml
+                test -f tekton/tasks/build-image.yaml
+                test -d .git
+
+                test "$COMMIT_SHA" = "$EXPECTED_COMMIT"
+
+                echo "Resolved commit: $COMMIT_SHA"
+                ls -la
+
+                echo "SUCCESS: Source retrieval and result propagation validated."
+
+              computeResources:
+                requests:
+                  cpu: 20m
+                  memory: 32Mi
+                limits:
+                  cpu: 100m
+                  memory: 64Mi
+
+  params:
+    - name: url
+      value: https://github.com/Fouad-s-Platform/platform-gitops.git
+    - name: revision
+      value: f046ee7967427a9949e3f1d34e3527725f6bbdb2
+
+  workspaces:
+    - name: source
+      volumeClaimTemplate:
+        spec:
+          storageClassName: gp3
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 2Gi
