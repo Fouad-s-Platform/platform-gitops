@@ -6,7 +6,9 @@ metadata:
   namespace: platform-ci
 spec:
   description: Generate a CycloneDX SBOM from a container image archive.
-
+  volumes:
+    - name: syft-tmp
+      emptyDir: {}
   workspaces:
     - name: artifacts
       description: Shared workspace containing the image archive and generated reports.
@@ -16,6 +18,15 @@ spec:
       image: anchore/syft:v1.33.0
 
       env:
+        - name: HOME
+          value: /tmp
+
+        - name: XDG_CACHE_HOME
+          value: /tmp/.cache
+
+        - name: TMPDIR
+          value: /tmp
+
         - name: SYFT_CHECK_FOR_APP_UPDATE
           value: "false"
 
@@ -49,3 +60,7 @@ spec:
         limits:
           cpu: 500m
           memory: 512Mi
+
+      volumeMounts:
+        - name: syft-tmp
+          mountPath: /tmp
