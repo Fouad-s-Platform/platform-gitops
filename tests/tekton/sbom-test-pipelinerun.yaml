@@ -1,0 +1,150 @@
+
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  name: sbom-test
+  namespace: platform-ci
+spec:
+  taskRunTemplate:
+    serviceAccountName: build-runner
+    podTemplate:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+
+  timeouts:
+    pipeline: 10m
+
+  pipelineSpec:
+    workspaces:
+      - name: shared-data
+
+    tasks:
+      - name: prepare-source
+        taskSpec:
+          workspaces:
+            - name: data
+          steps:
+            - name: prepare
+              image: busybox:1.37
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+              computeResources:
+                requests:
+                  cpu: 20m
+                  memory: 32Mi
+                limits:
+                  cpu: 100m
+                  memory: 64Mi
+              script: |
+                #!/bin/sh
+                set -eu
+
+                cd "$(workspaces.data.path)"
+                mkdir -p source artifacts
+
+                cat > source/Dockerfile <<'EOF'
+                FROM alpine:3.22
+                USER 10001:10001
+                EOF
+
+                echo "Test Dockerfile prepared."
+        workspaces:
+          - name: data
+            workspace: shared-data
+
+      - name: build
+        runAfter:
+          - prepare-source
+        taskRef:
+          name: build-image
+        workspaces:
+          - name: source
+            workspace: shared-data
+            subPath: source
+          - name: artifacts
+            workspace: shared-data
+            subPath: artifacts
+
+      - name: generate-sbom
+        runAfter:
+          - build
+        taskRef:
+          name: generate-sbom
+        workspaces:
+          - name: artifacts
+            workspace: shared-data
+            subPath: artifacts
+
+      - name: validate
+        runAfter:
+          - generate-sbom
+        taskSpec:
+          workspaces:
+            - name: artifacts
+              readOnly: true
+          steps:
+            - name: validate
+              image: python:3.13-slim
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+              computeResources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 250m
+                  memory: 256Mi
+              script: |
+                #!/usr/bin/env python3
+                import json
+                from pathlib import Path
+
+                artifacts = Path("$(workspaces.artifacts.path)")
+
+                assert (artifacts / "image.tar").is_file()
+
+                with (artifacts / "sbom.json").open() as file:
+                    sbom = json.load(file)
+
+                assert sbom["bomFormat"] == "CycloneDX"
+
+                components = sbom.get("components", [])
+                assert components, "SBOM contains no components"
+
+                print("Format:", sbom["bomFormat"])
+                print("Specification:", sbom["specVersion"])
+                print("Total components:", len(components))
+
+                for component in components:
+                    print(
+                        component.get("name"),
+                        component.get("version")
+                    )
+
+                print("SBOM validation successful.")
+        workspaces:
+          - name: artifacts
+            workspace: shared-data
+            subPath: artifacts
+
+  workspaces:
+    - name: shared-data
+      volumeClaimTemplate:
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          storageClassName: gp3
+          resources:
+            requests:
+              storage: 2Gi
