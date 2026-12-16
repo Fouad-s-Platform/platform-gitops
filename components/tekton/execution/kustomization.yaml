@@ -6,5 +6,6 @@ resources:
   - pipeline-serviceaccount.yaml
   - build-serviceaccount.yaml
   - publish-serviceaccount.yaml
+  - sign-serviceaccount.yaml
   - ../../../tekton/tasks
   - ../../../tekton/pipelines
