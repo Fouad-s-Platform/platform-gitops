@@ -6,3 +6,4 @@ resources:
   - build-image.yaml
   - git-clone.yaml
   - python-test.yaml
+  - scan-image.yaml

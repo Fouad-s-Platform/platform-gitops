@@ -1,0 +1,61 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: scan-image
+  namespace: platform-ci
+spec:
+  description: Scan a container image for vulnerabilities and enforce security policy.
+
+  workspaces:
+    - name: artifacts
+      description: Container image archive and vulnerability reports.
+
+  steps:
+    - name: scan
+      image: aquasec/trivy:0.69.3
+
+      env:
+        - name: HOME
+          value: /tmp
+        - name: TRIVY_CACHE_DIR
+          value: /tmp/trivy-cache
+        - name: AWS_EC2_METADATA_DISABLED
+          value: "true"
+
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - ALL
+        seccompProfile:
+          type: RuntimeDefault
+
+      script: |
+        #!/bin/sh
+        set -eu
+
+        ARTIFACTS="$(workspaces.artifacts.path)"
+
+        echo "Scanning container image..."
+
+        trivy image \
+          --input "$ARTIFACTS/image.tar" \
+          --scanners vuln \
+          --severity HIGH,CRITICAL \
+          --format json \
+          --output "$ARTIFACTS/vulnerability-report.json" \
+          --exit-code 1 \
+          --timeout 5m
+
+        echo "Image security gate passed."
+
+      computeResources:
+        requests:
+          cpu: 200m
+          memory: 256Mi
+        limits:
+          cpu: "1"
+          memory: 1Gi
