@@ -1,0 +1,147 @@
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  name: scan-test
+  namespace: platform-ci
+spec:
+  taskRunTemplate:
+    serviceAccountName: build-runner
+    podTemplate:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+
+  timeouts:
+    pipeline: 15m
+
+  pipelineSpec:
+    params:
+      - name: base-image
+        type: string
+        default: scratch
+
+    workspaces:
+      - name: shared-data
+
+    tasks:
+      - name: prepare-source
+        params:
+          - name: base-image
+            value: $(params.base-image)
+        workspaces:
+          - name: data
+            workspace: shared-data
+        taskSpec:
+          params:
+            - name: base-image
+              type: string
+          workspaces:
+            - name: data
+          steps:
+            - name: prepare
+              image: busybox:1.37
+              env:
+                - name: BASE_IMAGE
+                  value: $(params.base-image)
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+              script: |
+                #!/bin/sh
+                set -eu
+
+                cd "$(workspaces.data.path)"
+                mkdir -p source artifacts
+
+                echo "FROM $BASE_IMAGE" > source/Dockerfile
+                echo "USER 10001:10001" >> source/Dockerfile
+
+                echo "Test Dockerfile prepared."
+              computeResources:
+                requests:
+                  cpu: 20m
+                  memory: 32Mi
+                limits:
+                  cpu: 100m
+                  memory: 64Mi
+
+      - name: build
+        runAfter:
+          - prepare-source
+        taskRef:
+          name: build-image
+        workspaces:
+          - name: source
+            workspace: shared-data
+            subPath: source
+          - name: artifacts
+            workspace: shared-data
+            subPath: artifacts
+
+      - name: scan
+        runAfter:
+          - build
+        taskRef:
+          name: scan-image
+        workspaces:
+          - name: artifacts
+            workspace: shared-data
+            subPath: artifacts
+
+      - name: validate
+        runAfter:
+          - scan
+        workspaces:
+          - name: artifacts
+            workspace: shared-data
+            subPath: artifacts
+        taskSpec:
+          workspaces:
+            - name: artifacts
+              readOnly: true
+          steps:
+            - name: validate-report
+              image: busybox:1.37
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+              script: |
+                #!/bin/sh
+                set -eu
+
+                cd "$(workspaces.artifacts.path)"
+                test -s vulnerability-report.json
+                ls -lh
+                cat vulnerability-report.json
+
+                echo "Vulnerability report validated."
+              computeResources:
+                requests:
+                  cpu: 20m
+                  memory: 32Mi
+                limits:
+                  cpu: 100m
+                  memory: 64Mi
+
+  params:
+    - name: base-image
+      value: scratch
+
+  workspaces:
+    - name: shared-data
+      volumeClaimTemplate:
+        spec:
+          storageClassName: gp3
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 2Gi
