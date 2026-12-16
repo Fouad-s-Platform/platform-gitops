@@ -8,3 +8,4 @@ resources:
   - python-test.yaml
   - scan-image.yaml
   - generate-sbom.yaml
+  - publish-image.yaml

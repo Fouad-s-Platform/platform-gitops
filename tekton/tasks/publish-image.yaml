@@ -1,0 +1,173 @@
+
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: publish-image
+  namespace: platform-ci
+spec:
+  description: Publish a container image archive to Amazon ECR.
+
+  params:
+    - name: repository
+      type: string
+      description: Full ECR repository URL without a tag.
+
+    - name: tag
+      type: string
+      description: Tag assigned to the published image.
+
+    - name: region
+      type: string
+      default: eu-north-1
+      description: AWS region containing the ECR repository.
+
+  workspaces:
+    - name: artifacts
+      description: Shared workspace containing the OCI image archive.
+      readOnly: true
+
+  results:
+    - name: image-digest
+      description: Digest of the published container image.
+
+    - name: image-url
+      description: Immutable digest-based reference to the published image.
+
+  volumes:
+    - name: registry-auth
+      emptyDir:
+        medium: Memory
+        sizeLimit: 1Mi
+
+    - name: skopeo-tmp
+      emptyDir: {}
+
+  steps:
+    - name: authenticate
+      image: public.ecr.aws/aws-cli/aws-cli:2.27.41
+
+      env:
+        - name: AWS_DEFAULT_REGION
+          value: $(params.region)
+        - name: AWS_EC2_METADATA_DISABLED
+          value: "true"
+        - name: AWS_PAGER
+          value: ""
+        - name: HOME
+          value: /tmp
+        - name: REPOSITORY
+          value: $(params.repository)
+
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - ALL
+        seccompProfile:
+          type: RuntimeDefault
+
+      script: |
+        #!/bin/sh
+        set -eu
+        umask 077
+
+        REGISTRY="${REPOSITORY%%/*}"
+
+        echo "Authenticating to Amazon ECR..."
+
+        PASSWORD="$(aws ecr get-login-password)"
+        AUTH="$(printf 'AWS:%s' "$PASSWORD" | base64 | tr -d '\n')"
+
+        printf '{"auths":{"%s":{"auth":"%s"}}}\n' \
+          "$REGISTRY" "$AUTH" > /auth/auth.json
+
+        unset PASSWORD AUTH
+
+        echo "ECR authentication successful."
+
+      volumeMounts:
+        - name: registry-auth
+          mountPath: /auth
+
+      computeResources:
+        requests:
+          cpu: 50m
+          memory: 128Mi
+        limits:
+          cpu: 250m
+          memory: 256Mi
+
+    - name: publish
+      image: quay.io/skopeo/stable:v1.20.0
+
+      env:
+        - name: HOME
+          value: /tmp
+        - name: TMPDIR
+          value: /tmp
+        - name: AWS_EC2_METADATA_DISABLED
+          value: "true"
+        - name: REPOSITORY
+          value: $(params.repository)
+        - name: IMAGE_TAG
+          value: $(params.tag)
+
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - ALL
+        seccompProfile:
+          type: RuntimeDefault
+
+      script: |
+        #!/bin/sh
+        set -eu
+
+        trap 'rm -f /auth/auth.json' EXIT
+
+        ARCHIVE="$(workspaces.artifacts.path)/image.tar"
+
+        test -s "$ARCHIVE"
+
+        echo "Publishing container image..."
+
+        skopeo copy \
+          --dest-authfile /auth/auth.json \
+          --preserve-digests \
+          --digestfile /tmp/image-digest \
+          "oci-archive:$ARCHIVE" \
+          "docker://$REPOSITORY:$IMAGE_TAG"
+
+        DIGEST="$(cat /tmp/image-digest)"
+
+        test -n "$DIGEST"
+
+        printf '%s' "$DIGEST" \
+          > "$(results.image-digest.path)"
+
+        printf '%s@%s' "$REPOSITORY" "$DIGEST" \
+          > "$(results.image-url.path)"
+
+        echo "Image publication successful."
+        echo "Image: $REPOSITORY@$DIGEST"
+
+      volumeMounts:
+        - name: registry-auth
+          mountPath: /auth
+        - name: skopeo-tmp
+          mountPath: /tmp
+
+      computeResources:
+        requests:
+          cpu: 100m
+          memory: 128Mi
+        limits:
+          cpu: 500m
+          memory: 512Mi
