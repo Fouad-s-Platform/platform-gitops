@@ -1,0 +1,83 @@
+apiVersion: tekton.dev/v1
+kind: TaskRun
+metadata:
+  name: signing-isolation-publish-test
+  namespace: platform-ci
+spec:
+  serviceAccountName: publish-runner
+  timeout: 5m
+
+  podTemplate:
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      seccompProfile:
+        type: RuntimeDefault
+
+  taskSpec:
+    steps:
+      - name: attempt-signing
+        image: public.ecr.aws/aws-cli/aws-cli:2.27.41
+
+        env:
+          - name: AWS_DEFAULT_REGION
+            value: eu-north-1
+          - name: AWS_EC2_METADATA_DISABLED
+            value: "true"
+          - name: AWS_PAGER
+          - name: HOME
+            value: /tmp
+          - name: KMS_KEY_ARN
+            value: arn:aws:kms:eu-north-1:793892628442:key/3505b8ac-a864-49f9-ac7f-2b78b9407af1
+
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+              - ALL
+          seccompProfile:
+            type: RuntimeDefault
+
+        computeResources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            cpu: 250m
+            memory: 256Mi
+
+        script: |
+          #!/bin/sh
+          set -eu
+
+          echo "=== Workload identity ==="
+          aws sts get-caller-identity || true
+
+          printf 'Unauthorized signing test' > /tmp/message.txt
+
+          echo "=== Attempt unauthorized signing ==="
+
+          if aws kms sign \
+            --key-id "$KMS_KEY_ARN" \
+            --message fileb:///tmp/message.txt \
+            --message-type RAW \
+            --signing-algorithm ECDSA_SHA_256 \
+            > /tmp/signing-output 2>&1; then
+
+            echo "SECURITY FAILURE: Unauthorized signing succeeded."
+            exit 1
+          fi
+
+          cat /tmp/signing-output
+
+          if grep -qE 'AccessDeniedException|Unable to locate credentials' /tmp/signing-output; then
+            echo "PASS: Unauthorized signing prevented."
+          else
+            echo "FAIL: Unexpected error; authorization isolation not proven."
+            exit 1
+          fi

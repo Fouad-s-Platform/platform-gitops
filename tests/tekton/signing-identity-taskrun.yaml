@@ -1,0 +1,86 @@
+apiVersion: tekton.dev/v1
+kind: TaskRun
+metadata:
+  name: signing-identity-test
+  namespace: platform-ci
+spec:
+  serviceAccountName: sign-runner
+  timeout: 5m
+
+  podTemplate:
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+      seccompProfile:
+        type: RuntimeDefault
+
+  taskSpec:
+    steps:
+      - name: validate-signing
+        image: public.ecr.aws/aws-cli/aws-cli:2.27.41
+
+        env:
+          - name: AWS_DEFAULT_REGION
+            value: eu-north-1
+          - name: AWS_EC2_METADATA_DISABLED
+            value: "true"
+          - name: AWS_PAGER
+          - name: HOME
+            value: /tmp
+          - name: KMS_KEY_ARN
+            value: arn:aws:kms:eu-north-1:793892628442:key/3505b8ac-a864-49f9-ac7f-2b78b9407af1
+
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+              - ALL
+          seccompProfile:
+            type: RuntimeDefault
+
+        computeResources:
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            cpu: 250m
+            memory: 256Mi
+
+        script: |
+          #!/bin/sh
+          set -eu
+
+          echo "=== Workload identity ==="
+          aws sts get-caller-identity
+
+          echo "=== KMS key metadata ==="
+          aws kms describe-key \
+            --key-id "$KMS_KEY_ARN" \
+            --query 'KeyMetadata.{State:KeyState,Usage:KeyUsage,Spec:KeySpec}'
+
+          echo "=== Public key retrieval ==="
+          aws kms get-public-key \
+            --key-id "$KMS_KEY_ARN" \
+            --query KeySpec \
+            --output text
+
+          echo "=== Cryptographic signing ==="
+          printf 'Fouads Platform signing identity validation' > /tmp/message.txt
+
+          aws kms sign \
+            --key-id "$KMS_KEY_ARN" \
+            --message fileb:///tmp/message.txt \
+            --message-type RAW \
+            --signing-algorithm ECDSA_SHA_256 \
+            --query '{KeyId:KeyId,Algorithm:SigningAlgorithm}' \
+            --output json
+
+          echo "=== ECR authentication ==="
+          aws ecr get-login-password > /dev/null
+
+          echo "Signing identity validation passed."
