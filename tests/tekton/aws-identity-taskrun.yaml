@@ -4,7 +4,7 @@ metadata:
   name: aws-identity-test
   namespace: platform-ci
 spec:
-  serviceAccountName: pipeline-runner
+  serviceAccountName: publish-runner
 
   podTemplate:
     securityContext:
