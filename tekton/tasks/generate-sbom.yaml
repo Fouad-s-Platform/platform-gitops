@@ -1,0 +1,51 @@
+
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: generate-sbom
+  namespace: platform-ci
+spec:
+  description: Generate a CycloneDX SBOM from a container image archive.
+
+  workspaces:
+    - name: artifacts
+      description: Shared workspace containing the image archive and generated reports.
+
+  steps:
+    - name: generate
+      image: anchore/syft:v1.33.0
+
+      env:
+        - name: SYFT_CHECK_FOR_APP_UPDATE
+          value: "false"
+
+        - name: AWS_EC2_METADATA_DISABLED
+          value: "true"
+
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - ALL
+        seccompProfile:
+          type: RuntimeDefault
+
+      args:
+        - scan
+        - oci-archive:$(workspaces.artifacts.path)/image.tar
+        - -o
+        - cyclonedx-json=$(workspaces.artifacts.path)/sbom.json
+
+      command:
+        - /syft
+
+      computeResources:
+        requests:
+          cpu: 100m
+          memory: 128Mi
+        limits:
+          cpu: 500m
+          memory: 512Mi

@@ -7,3 +7,4 @@ resources:
   - git-clone.yaml
   - python-test.yaml
   - scan-image.yaml
+  - generate-sbom.yaml
