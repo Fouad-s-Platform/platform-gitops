@@ -3,7 +3,8 @@ kind: Kustomization
 
 resources:
   - namespace.yaml
-  - serviceaccount.yaml
+  - pipeline-serviceaccount.yaml
+  - build-serviceaccount.yaml
+  - publish-serviceaccount.yaml
   - ../../../tekton/tasks
   - ../../../tekton/pipelines
-  - build-serviceaccount.yaml
