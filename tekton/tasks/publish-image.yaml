@@ -52,7 +52,6 @@ spec:
         - name: AWS_EC2_METADATA_DISABLED
           value: "true"
         - name: AWS_PAGER
-          value: ""
         - name: HOME
           value: /tmp
         - name: REPOSITORY
