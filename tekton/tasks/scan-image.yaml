@@ -38,16 +38,26 @@ spec:
         set -eu
 
         ARTIFACTS="$(workspaces.artifacts.path)"
+        OCI_LAYOUT="$(mktemp -d /tmp/oci-layout.XXXXXX)"
+
+        trap 'rm -rf "$OCI_LAYOUT"' EXIT
+
+        echo "Extracting OCI image layout..."
+        tar -xf "$ARTIFACTS/image.tar" -C "$OCI_LAYOUT"
+
+        test -f "$OCI_LAYOUT/index.json"
+        test -f "$OCI_LAYOUT/oci-layout"
 
         echo "Scanning container image..."
 
         trivy image \
-          --input "$ARTIFACTS/image.tar" \
+          --input "$OCI_LAYOUT" \
           --scanners vuln \
           --severity HIGH,CRITICAL \
           --format json \
           --output "$ARTIFACTS/vulnerability-report.json" \
           --exit-code 1 \
+          --no-progress \
           --timeout 5m
 
         echo "Image security gate passed."
