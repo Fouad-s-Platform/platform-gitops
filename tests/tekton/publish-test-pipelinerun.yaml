@@ -1,0 +1,152 @@
+
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  name: publish-test
+  namespace: platform-ci
+spec:
+  taskRunTemplate:
+    serviceAccountName: build-runner
+    podTemplate:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+
+  taskRunSpecs:
+    - pipelineTaskName: publish
+      serviceAccountName: publish-runner
+
+  timeouts:
+    pipeline: 15m
+
+  params:
+    - name: repository
+      value: 793892628442.dkr.ecr.eu-north-1.amazonaws.com/fouads-platform/dev/ci-sandbox
+    - name: tag
+      value: publish-test-v1
+
+  pipelineSpec:
+    params:
+      - name: repository
+        type: string
+      - name: tag
+        type: string
+
+    workspaces:
+      - name: shared-data
+
+    results:
+      - name: image-digest
+        value: $(tasks.publish.results.image-digest)
+      - name: image-url
+        value: $(tasks.publish.results.image-url)
+
+    tasks:
+      - name: prepare-source
+        workspaces:
+          - name: shared-data
+            workspace: shared-data
+        taskSpec:
+          workspaces:
+            - name: shared-data
+          steps:
+            - name: prepare
+              image: busybox:1.37
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+                runAsGroup: 1000
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                seccompProfile:
+                  type: RuntimeDefault
+              script: |
+                #!/bin/sh
+                set -eu
+
+                ROOT="$(workspaces.shared-data.path)"
+
+                mkdir -p "$ROOT/source" "$ROOT/artifacts"
+
+                cat > "$ROOT/source/Dockerfile" <<'EOF'
+                FROM scratch
+                COPY message.txt /message.txt
+                USER 10001:10001
+                EOF
+
+                echo "Fouad's Platform - ECR publication test" \
+                  > "$ROOT/source/message.txt"
+
+                echo "Source prepared successfully."
+              computeResources:
+                requests:
+                  cpu: 20m
+                  memory: 32Mi
+                limits:
+                  cpu: 100m
+                  memory: 64Mi
+
+      - name: build
+        runAfter:
+          - prepare-source
+        taskRef:
+          name: build-image
+        workspaces:
+          - name: source
+            workspace: shared-data
+            subPath: source
+          - name: artifacts
+            workspace: shared-data
+            subPath: artifacts
+
+      - name: scan
+        runAfter:
+          - build
+        taskRef:
+          name: scan-image
+        workspaces:
+          - name: artifacts
+            workspace: shared-data
+            subPath: artifacts
+
+      - name: generate-sbom
+        runAfter:
+          - scan
+        taskRef:
+          name: generate-sbom
+        workspaces:
+          - name: artifacts
+            workspace: shared-data
+            subPath: artifacts
+
+      - name: publish
+        runAfter:
+          - generate-sbom
+        taskRef:
+          name: publish-image
+        params:
+          - name: repository
+            value: $(params.repository)
+          - name: tag
+            value: $(params.tag)
+        workspaces:
+          - name: artifacts
+            workspace: shared-data
+            subPath: artifacts
+
+  workspaces:
+    - name: shared-data
+      volumeClaimTemplate:
+        spec:
+          storageClassName: gp3
+          accessModes:
+            - ReadWriteOnce
+          resources:
+            requests:
+              storage: 2Gi
