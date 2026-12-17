@@ -3,3 +3,4 @@ kind: Kustomization
 
 resources:
   - execution-smoke-test.yaml
+  - python-ci.yaml
