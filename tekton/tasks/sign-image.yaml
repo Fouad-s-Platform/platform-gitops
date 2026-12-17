@@ -109,6 +109,8 @@ spec:
       env:
         - name: DOCKER_CONFIG
           value: /auth
+        - name: COSIGN_EXPERIMENTAL
+          value: "1"
 
       volumeMounts:
         - name: registry-auth
