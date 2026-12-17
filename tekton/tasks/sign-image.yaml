@@ -1,0 +1,170 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: sign-image
+  namespace: platform-ci
+spec:
+  description: Sign a published container image and attest its CycloneDX SBOM using AWS KMS.
+
+  params:
+    - name: image-url
+      type: string
+      description: Published container image reference pinned by digest.
+
+    - name: kms-key-uri
+      type: string
+      description: AWS KMS signing key URI.
+
+    - name: region
+      type: string
+      default: eu-north-1
+
+  workspaces:
+    - name: artifacts
+      readOnly: true
+
+  volumes:
+    - name: registry-auth
+      emptyDir:
+        medium: Memory
+        sizeLimit: 1Mi
+
+    - name: cosign-tmp
+      emptyDir: {}
+
+  steps:
+    - name: authenticate
+      image: public.ecr.aws/aws-cli/aws-cli:2.27.41
+
+      env:
+        - name: AWS_DEFAULT_REGION
+          value: $(params.region)
+        - name: AWS_EC2_METADATA_DISABLED
+          value: "true"
+        - name: AWS_PAGER
+        - name: HOME
+          value: /tmp
+        - name: IMAGE_URL
+          value: $(params.image-url)
+
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - ALL
+        seccompProfile:
+          type: RuntimeDefault
+
+      volumeMounts:
+        - name: registry-auth
+          mountPath: /auth
+
+      script: |
+        #!/bin/sh
+        set -eu
+        umask 077
+
+        REGISTRY="${IMAGE_URL%%/*}"
+
+        PASSWORD="$(aws ecr get-login-password)"
+        AUTH="$(printf 'AWS:%s' "$PASSWORD" | base64 | tr -d '\n')"
+
+        printf '{"auths":{"%s":{"auth":"%s"}}}\n' \
+          "$REGISTRY" "$AUTH" > /auth/config.json
+
+        unset PASSWORD AUTH
+
+        echo "ECR authentication successful."
+
+      computeResources:
+        requests:
+          cpu: 50m
+          memory: 128Mi
+        limits:
+          cpu: 250m
+          memory: 256Mi
+
+    - name: sign-and-attest
+      image: ghcr.io/sigstore/cosign/cosign:v3.1.1-debug
+
+      env:
+        - name: AWS_REGION
+          value: $(params.region)
+        - name: AWS_DEFAULT_REGION
+          value: $(params.region)
+        - name: AWS_EC2_METADATA_DISABLED
+          value: "true"
+        - name: HOME
+          value: /tmp
+        - name: TMPDIR
+          value: /tmp
+        - name: DOCKER_CONFIG
+          value: /auth
+        - name: IMAGE_URL
+          value: $(params.image-url)
+        - name: KMS_KEY_URI
+          value: $(params.kms-key-uri)
+
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - ALL
+        seccompProfile:
+          type: RuntimeDefault
+
+      volumeMounts:
+        - name: registry-auth
+          mountPath: /auth
+        - name: cosign-tmp
+          mountPath: /tmp
+
+      script: |
+        #!/bin/sh
+        set -eu
+
+        trap 'rm -f /auth/config.json' EXIT
+
+        SBOM="$(workspaces.artifacts.path)/sbom.json"
+
+        if ! printf '%s\n' "$IMAGE_URL" | grep -Eq '@sha256:[a-f0-9]{64}$'; then
+          echo "ERROR: Image must be referenced by digest."
+          exit 1
+        fi
+
+        test -s "$SBOM"
+
+        echo "Signing container image..."
+
+        cosign sign \
+          --yes \
+          --key "$KMS_KEY_URI" \
+          --use-signing-config=false \
+          --registry-referrers-mode=oci-1-1 \
+          "$IMAGE_URL"
+
+        echo "Generating signed SBOM attestation..."
+
+        cosign attest \
+          --yes \
+          --key "$KMS_KEY_URI" \
+          --use-signing-config=false \
+          --type cyclonedx \
+          --predicate "$SBOM" \
+          "$IMAGE_URL"
+
+        echo "Image signing and SBOM attestation successful."
+
+      computeResources:
+        requests:
+          cpu: 100m
+          memory: 128Mi
+        limits:
+          cpu: 500m
+          memory: 512Mi

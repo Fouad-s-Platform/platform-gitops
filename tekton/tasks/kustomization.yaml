@@ -9,3 +9,4 @@ resources:
   - scan-image.yaml
   - generate-sbom.yaml
   - publish-image.yaml
+  - sign-image.yaml
