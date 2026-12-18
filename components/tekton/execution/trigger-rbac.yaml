@@ -64,6 +64,7 @@ rules:
       - triggers.tekton.dev
     resources:
       - clusterinterceptors
+      - clustertriggerbindings
     verbs:
       - get
       - list
