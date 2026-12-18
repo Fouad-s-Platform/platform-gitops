@@ -34,11 +34,8 @@ spec:
       default: Dockerfile
 
   workspaces:
-    - name: source
-      description: Application source code.
-
-    - name: artifacts
-      description: Container image archive and security artifacts.
+    - name: shared-data
+      description: Shared storage for application source and security artifacts.
 
   results:
     - name: git-commit
@@ -64,7 +61,8 @@ spec:
           value: $(params.git-revision)
       workspaces:
         - name: source
-          workspace: source
+          workspace: shared-data
+          subPath: source
 
     - name: test
       runAfter:
@@ -73,7 +71,8 @@ spec:
         name: python-test
       workspaces:
         - name: source
-          workspace: source
+          workspace: shared-data
+          subPath: source
 
     - name: build
       runAfter:
@@ -85,9 +84,11 @@ spec:
           value: $(params.dockerfile)
       workspaces:
         - name: source
-          workspace: source
+          workspace: shared-data
+          subPath: source
         - name: artifacts
-          workspace: artifacts
+          workspace: shared-data
+          subPath: artifacts
 
     - name: scan
       runAfter:
@@ -96,7 +97,8 @@ spec:
         name: scan-image
       workspaces:
         - name: artifacts
-          workspace: artifacts
+          workspace: shared-data
+          subPath: artifacts
 
     - name: generate-sbom
       runAfter:
@@ -105,7 +107,8 @@ spec:
         name: generate-sbom
       workspaces:
         - name: artifacts
-          workspace: artifacts
+          workspace: shared-data
+          subPath: artifacts
 
     - name: publish
       runAfter:
@@ -121,7 +124,8 @@ spec:
           value: $(params.region)
       workspaces:
         - name: artifacts
-          workspace: artifacts
+          workspace: shared-data
+          subPath: artifacts
 
     - name: sign
       runAfter:
@@ -137,4 +141,5 @@ spec:
           value: $(params.region)
       workspaces:
         - name: artifacts
-          workspace: artifacts
+          workspace: shared-data
+          subPath: artifacts
