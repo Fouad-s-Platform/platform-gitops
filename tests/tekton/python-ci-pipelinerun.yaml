@@ -1,0 +1,58 @@
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  generateName: payments-api-ci-
+  namespace: platform-ci
+  labels:
+    app.kubernetes.io/name: payments-api
+    app.kubernetes.io/part-of: fouads-platform
+spec:
+  pipelineRef:
+    name: python-ci
+
+  taskRunTemplate:
+    serviceAccountName: build-runner
+    podTemplate:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+
+  taskRunSpecs:
+    - pipelineTaskName: publish
+      serviceAccountName: publish-runner
+    - pipelineTaskName: sign
+      serviceAccountName: sign-runner
+
+  timeouts:
+    pipeline: 20m
+
+  params:
+    - name: git-url
+      value: https://github.com/Fouad-s-Platform/payments-api.git
+    - name: git-revision
+      value: "9c327c4996278cc82646839e0bbe87e4b18f068b"
+    - name: image-repository
+      value: 793892628442.dkr.ecr.eu-north-1.amazonaws.com/fouads-platform/dev/ci-sandbox
+    - name: image-tag
+      value: build-9c327c4-__RUN_ID__
+    - name: kms-key-uri
+      value: awskms:///arn:aws:kms:eu-north-1:793892628442:key/3505b8ac-a864-49f9-ac7f-2b78b9407af1
+    - name: region
+      value: eu-north-1
+    - name: dockerfile
+      value: Dockerfile
+
+  workspaces:
+    - name: shared-data
+      volumeClaimTemplate:
+        spec:
+          accessModes:
+            - ReadWriteOnce
+          storageClassName: gp3
+          resources:
+            requests:
+              storage: 2Gi
