@@ -11,3 +11,4 @@ resources:
   - trigger-rbac.yaml
   - ../../../tekton/tasks
   - ../../../tekton/pipelines
+  - ../../../tekton/triggers

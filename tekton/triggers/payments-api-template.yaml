@@ -1,0 +1,69 @@
+apiVersion: triggers.tekton.dev/v1beta1
+kind: TriggerTemplate
+metadata:
+  name: payments-api
+  namespace: platform-ci
+spec:
+  params:
+    - name: git-revision
+      description: Exact Git commit SHA from an authenticated push event
+
+  resourcetemplates:
+    - apiVersion: tekton.dev/v1
+      kind: PipelineRun
+      metadata:
+        generateName: payments-api-ci-
+        namespace: platform-ci
+        labels:
+          app.kubernetes.io/name: payments-api
+          app.kubernetes.io/part-of: fouads-platform
+      spec:
+        pipelineRef:
+          name: python-ci
+
+        taskRunTemplate:
+          serviceAccountName: build-runner
+          podTemplate:
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 1000
+              runAsGroup: 1000
+              fsGroup: 1000
+              seccompProfile:
+                type: RuntimeDefault
+
+        taskRunSpecs:
+          - pipelineTaskName: publish
+            serviceAccountName: publish-runner
+          - pipelineTaskName: sign
+            serviceAccountName: sign-runner
+
+        timeouts:
+          pipeline: 20m
+
+        params:
+          - name: git-url
+            value: https://github.com/Fouad-s-Platform/payments-api.git
+          - name: git-revision
+            value: "$(tt.params.git-revision)"
+          - name: image-repository
+            value: 793892628442.dkr.ecr.eu-north-1.amazonaws.com/fouads-platform/dev/ci-sandbox
+          - name: image-tag
+            value: "build-$(tt.params.git-revision)-$(uid)"
+          - name: kms-key-uri
+            value: awskms:///arn:aws:kms:eu-north-1:793892628442:key/3505b8ac-a864-49f9-ac7f-2b78b9407af1
+          - name: region
+            value: eu-north-1
+          - name: dockerfile
+            value: Dockerfile
+
+        workspaces:
+          - name: shared-data
+            volumeClaimTemplate:
+              spec:
+                accessModes:
+                  - ReadWriteOnce
+                storageClassName: gp3
+                resources:
+                  requests:
+                    storage: 2Gi
