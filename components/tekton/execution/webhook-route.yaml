@@ -1,0 +1,30 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: payments-api-webhook
+  namespace: platform-ci
+  labels:
+    app.kubernetes.io/part-of: fouads-platform
+    app.kubernetes.io/component: ci
+spec:
+  parentRefs:
+    - name: platform-gateway
+      namespace: platform-ingress
+      sectionName: webhooks
+  hostnames:
+    - webhooks.fouadyasin.me
+  rules:
+    - matches:
+        - path:
+            type: Exact
+            value: /webhooks/payments-api
+          method: POST
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: ReplaceFullPath
+              replaceFullPath: /
+      backendRefs:
+        - name: el-payments-api
+          port: 8080
