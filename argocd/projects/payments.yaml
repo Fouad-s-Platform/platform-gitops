@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: payments
+  namespace: argocd
+spec:
+  description: Restricted application delivery for the Payments team
+
+  sourceRepos:
+    - https://github.com/Fouad-s-Platform/platform-gitops.git
+
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: payments-api-dev
+
+  clusterResourceWhitelist: []
+
+  namespaceResourceWhitelist:
+    - group: apps
+      kind: Deployment
+    - group: ""
+      kind: Service

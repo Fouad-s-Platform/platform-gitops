@@ -6,3 +6,4 @@ resources:
   - tekton-pipelines.yaml
   - tekton-execution.yaml
   - tekton-triggers.yaml
+  - payments-api-dev.yaml
