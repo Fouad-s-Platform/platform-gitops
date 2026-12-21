@@ -7,6 +7,7 @@ resources:
   - build-serviceaccount.yaml
   - publish-serviceaccount.yaml
   - sign-serviceaccount.yaml
+  - promotion-serviceaccount.yaml
   - trigger-serviceaccount.yaml
   - trigger-rbac.yaml
   - ../../../tekton/tasks
