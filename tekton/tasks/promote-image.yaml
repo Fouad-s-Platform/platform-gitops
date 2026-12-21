@@ -1,0 +1,382 @@
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: promote-image
+  namespace: platform-ci
+spec:
+  description: >-
+    Promote an immutable Payments API image through a GitOps
+    pull request using GitHub App authentication.
+
+  params:
+    - name: image-digest
+      type: string
+
+    - name: git-commit
+      type: string
+
+    - name: pipeline-run-name
+      type: string
+
+  results:
+    - name: pull-request-url
+      description: URL of the generated promotion pull request.
+
+  volumes:
+    - name: github-app-credentials
+      secret:
+        secretName: github-app-credentials
+        defaultMode: 0440
+
+  steps:
+    - name: promote
+      image: python:3.13-slim
+
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - ALL
+        seccompProfile:
+          type: RuntimeDefault
+
+      env:
+        - name: IMAGE_DIGEST
+          value: $(params.image-digest)
+        - name: GIT_COMMIT
+          value: $(params.git-commit)
+        - name: PIPELINE_RUN
+          value: $(params.pipeline-run-name)
+        - name: PR_RESULT
+          value: $(results.pull-request-url.path)
+        - name: HOME
+          value: /tmp
+        - name: PYTHONDONTWRITEBYTECODE
+          value: "1"
+
+      volumeMounts:
+        - name: github-app-credentials
+          mountPath: /credentials
+          readOnly: true
+
+      script: |
+        #!/usr/local/bin/python3
+
+        import base64
+        import json
+        import os
+        import re
+        import subprocess
+        import time
+        import urllib.request
+        import urllib.error
+        import urllib.parse
+        from pathlib import Path
+        from datetime import datetime, timezone
+
+        API = "https://api.github.com"
+        ORGANIZATION = "Fouad-s-Platform"
+        APPLICATION = "payments-api"
+        ENVIRONMENT = "dev"
+        NAMESPACE = "payments-api-dev"
+        REPO = f"{ORGANIZATION}/platform-gitops"
+        SOURCE_REPO = f"{ORGANIZATION}/{APPLICATION}"
+        BASE = "main"
+        FILE = (
+            f"workloads/{APPLICATION}/overlays/"
+            f"{ENVIRONMENT}/kustomization.yaml"
+        )
+        IMAGE_REPOSITORY = (
+            "793892628442.dkr.ecr.eu-north-1.amazonaws.com/"
+            "fouads-platform/dev/ci-sandbox"
+        )
+
+        digest = os.environ["IMAGE_DIGEST"]
+        commit = os.environ["GIT_COMMIT"]
+        pipeline_run = os.environ["PIPELINE_RUN"]
+        result = Path(os.environ["PR_RESULT"])
+
+        if not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
+            raise SystemExit("ERROR: Invalid image digest.")
+
+        if not re.fullmatch(r"[a-f0-9]{40}", commit):
+            raise SystemExit("ERROR: Invalid source commit.")
+
+        if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,252}", pipeline_run):
+            raise SystemExit("ERROR: Invalid PipelineRun name.")
+
+        branch = (
+            f"promotion/{APPLICATION}-{ENVIRONMENT}-{digest[7:]}"
+        )
+
+        def api(method, path, token, payload=None):
+            data = (
+                json.dumps(payload).encode()
+                if payload is not None else None
+            )
+
+            request = urllib.request.Request(
+                API + path,
+                data=data,
+                method=method,
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/vnd.github+json",
+                    "Content-Type": "application/json",
+                    "X-GitHub-Api-Version": "2022-11-28",
+                    "User-Agent": "fouads-platform-promoter",
+                },
+            )
+
+            with urllib.request.urlopen(request, timeout=30) as response:
+                body = response.read()
+                return json.loads(body) if body else None
+
+        def b64url(value):
+            return base64.urlsafe_b64encode(value).rstrip(b"=").decode()
+
+        def create_jwt():
+            app_id = Path("/credentials/app-id").read_text().strip()
+            now = int(time.time())
+
+            header = b64url(
+                json.dumps({"alg": "RS256", "typ": "JWT"}).encode()
+            )
+
+            payload = b64url(json.dumps({
+                "iss": app_id,
+                "iat": now - 60,
+                "exp": now + 540,
+            }).encode())
+
+            message = f"{header}.{payload}"
+
+            signature = subprocess.run(
+                [
+                    "openssl", "dgst", "-sha256",
+                    "-sign", "/credentials/private-key.pem",
+                ],
+                input=message.encode(),
+                capture_output=True,
+                check=True,
+            ).stdout
+
+            return f"{message}.{b64url(signature)}"
+
+        installation_id = Path(
+            "/credentials/installation-id"
+        ).read_text().strip()
+
+        token = None
+
+        try:
+            token = api(
+                "POST",
+                f"/app/installations/{installation_id}/access_tokens",
+                create_jwt(),
+                {
+                    "repositories": ["platform-gitops"],
+                    "permissions": {
+                        "contents": "write",
+                        "pull_requests": "write",
+                    },
+                },
+            )["token"]
+
+            print("GitHub App authentication successful.")
+
+            base_sha = api(
+                "GET",
+                f"/repos/{REPO}/git/ref/heads/{BASE}",
+                token,
+            )["object"]["sha"]
+
+            current = api(
+                "GET",
+                f"/repos/{REPO}/contents/{FILE}?ref={base_sha}",
+                token,
+            )
+
+            content = base64.b64decode(current["content"]).decode()
+
+            pattern = (
+                r"(?m)(^  - name: " + re.escape(APPLICATION) +
+                r"\n    newName: " + re.escape(IMAGE_REPOSITORY) +
+                r"\n    digest: )(sha256:[a-f0-9]{64})$"
+            )
+
+            matches = list(re.finditer(pattern, content))
+
+            if len(matches) != 1:
+                raise SystemExit(
+                    "ERROR: Unexpected GitOps overlay structure."
+                )
+
+            previous_digest = matches[0].group(2)
+
+            if previous_digest == digest:
+                print("Image digest already present on main.")
+                result.write_text("")
+                raise SystemExit(0)
+
+            updated = re.sub(
+                pattern,
+                lambda match: match.group(1) + digest,
+                content,
+                count=1,
+            )
+
+            query = urllib.parse.urlencode({
+                "state": "open",
+                "head": f"{ORGANIZATION}:{branch}",
+                "base": BASE,
+            })
+
+            existing = api(
+                "GET",
+                f"/repos/{REPO}/pulls?{query}",
+                token,
+            )
+
+            if existing:
+                url = existing[0]["html_url"]
+                result.write_text(url)
+                print(f"Existing promotion pull request: {url}")
+                raise SystemExit(0)
+
+            api(
+                "POST",
+                f"/repos/{REPO}/git/refs",
+                token,
+                {
+                    "ref": f"refs/heads/{branch}",
+                    "sha": base_sha,
+                },
+            )
+
+            print(f"Promotion branch created: {branch}")
+
+            api(
+                "PUT",
+                f"/repos/{REPO}/contents/{FILE}",
+                token,
+                {
+                    "message": (
+                        f"chore(delivery): promote {APPLICATION} "
+                        f"{commit[:7]} to {ENVIRONMENT}"
+                    ),
+                    "content": base64.b64encode(
+                        updated.encode()
+                    ).decode(),
+                    "sha": current["sha"],
+                    "branch": branch,
+                },
+            )
+
+            timestamp = datetime.now(timezone.utc).isoformat()
+
+            pr_title = (
+                f"chore(delivery): promote {APPLICATION} "
+                f"{commit[:7]} to {ENVIRONMENT}"
+            )
+
+            pr_body = f"""## Overview
+
+        Automated image promotion for **{APPLICATION}** to the **{ENVIRONMENT}** environment.
+
+        ## Deployment details
+
+        | Property | Value |
+        |---|---|
+        | Application | `{APPLICATION}` |
+        | Environment | `{ENVIRONMENT}` |
+        | Namespace | `{NAMESPACE}` |
+        | Source commit | [`{commit[:7]}`](https://github.com/{SOURCE_REPO}/commit/{commit}) |
+        | PipelineRun | `{pipeline_run}` |
+        | Promotion timestamp | `{timestamp}` |
+        | GitOps base revision | `{base_sha}` |
+
+        ## Image change
+
+        **Previous digest:** `{previous_digest}`
+
+        **Proposed digest:** `{digest}`
+
+        **Image repository:** `{IMAGE_REPOSITORY}`
+
+        ## GitOps change
+
+        - Updated manifest: `{FILE}`
+        - Target branch: `{BASE}`
+        - Delivery controller: Argo CD
+
+        ## Required CI and security gates
+
+        - Application testing
+        - Container image build
+        - HIGH/CRITICAL vulnerability scanning
+        - CycloneDX SBOM generation
+        - Image publication
+        - AWS KMS-backed image signing
+        - SBOM attestation
+
+        ## Reviewer checklist
+
+        - [ ] Verify successful CI execution.
+        - [ ] Review vulnerability and signing evidence.
+        - [ ] Confirm the proposed image digest.
+        - [ ] Confirm the intended deployment environment.
+
+        ## Deployment and rollback
+
+        Merging this pull request updates the desired image
+        reference and triggers Argo CD reconciliation.
+
+        To roll back, revert the promotion commit, provided
+        the previous image remains available in ECR.
+
+        ---
+
+        Automatically generated by **Fouad's Platform**.
+
+        *Build. Deploy. Operate. Secure.*
+        """
+
+            pr = api(
+                "POST",
+                f"/repos/{REPO}/pulls",
+                token,
+                {
+                    "title": pr_title,
+                    "head": branch,
+                    "base": BASE,
+                    "body": pr_body,
+                },
+            )
+
+            result.write_text(pr["html_url"])
+            print(f"Promotion pull request: {pr['html_url']}")
+
+        except urllib.error.HTTPError as error:
+            raise SystemExit(
+                f"ERROR: GitHub API returned HTTP {error.code}."
+            )
+
+        finally:
+            if token:
+                try:
+                    api("DELETE", "/installation/token", token)
+                    print("Installation token revoked.")
+                except Exception:
+                    print("WARNING: Token revocation failed; token will expire.")
+
+      computeResources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          cpu: 250m
+          memory: 256Mi

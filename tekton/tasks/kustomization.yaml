@@ -10,3 +10,4 @@ resources:
   - generate-sbom.yaml
   - publish-image.yaml
   - sign-image.yaml
+  - promote-image.yaml
