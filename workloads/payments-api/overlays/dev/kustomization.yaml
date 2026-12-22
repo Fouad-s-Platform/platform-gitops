@@ -5,6 +5,11 @@ namespace: payments-api-dev
 
 resources:
   - ../../base
+  - httproute.yaml
+  - networkpolicy.yaml
+
+patches:
+  - path: deployment-patch.yaml
 
 images:
   - name: payments-api

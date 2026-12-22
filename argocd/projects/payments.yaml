@@ -20,3 +20,7 @@ spec:
       kind: Deployment
     - group: ""
       kind: Service
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+    - group: networking.k8s.io
+      kind: NetworkPolicy
