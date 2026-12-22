@@ -37,6 +37,8 @@ spec:
             serviceAccountName: publish-runner
           - pipelineTaskName: sign
             serviceAccountName: sign-runner
+          - pipelineTaskName: promote
+            serviceAccountName: promotion-runner
 
         timeouts:
           pipeline: 20m

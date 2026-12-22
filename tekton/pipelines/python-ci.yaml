@@ -7,7 +7,7 @@ spec:
   description: >-
     Secure Python application delivery pipeline covering source
     retrieval, application testing, image building, vulnerability
-    scanning, SBOM generation, publication and KMS-backed signing.
+    scanning, SBOM generation, publication, KMS-backed signing and GitOps promotion.
 
   params:
     - name: git-url
@@ -143,3 +143,25 @@ spec:
         - name: artifacts
           workspace: shared-data
           subPath: artifacts
+
+    - name: promote
+      runAfter:
+        - sign
+      when:
+        - input: $(params.git-url)
+          operator: in
+          values:
+            - https://github.com/Fouad-s-Platform/payments-api.git
+        - input: $(params.image-repository)
+          operator: in
+          values:
+            - 793892628442.dkr.ecr.eu-north-1.amazonaws.com/fouads-platform/dev/ci-sandbox
+      taskRef:
+        name: promote-image
+      params:
+        - name: image-digest
+          value: $(tasks.publish.results.image-digest)
+        - name: git-commit
+          value: $(tasks.clone.results.commit)
+        - name: pipeline-run-name
+          value: $(context.pipelineRun.name)
