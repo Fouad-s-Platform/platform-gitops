@@ -37,6 +37,7 @@ kubectl wait --for=condition=Established \
 # Configure AppProject security boundaries
 kubectl apply -f argocd/projects/platform.yaml
 kubectl apply -f argocd/projects/default.yaml
+kubectl apply -f argocd/projects/payments.yaml
 
 # Bootstrap the App-of-Apps hierarchy
 kubectl apply -f bootstrap/root-application.yaml
