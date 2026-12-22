@@ -9,4 +9,4 @@ resources:
 images:
   - name: payments-api
     newName: 793892628442.dkr.ecr.eu-north-1.amazonaws.com/fouads-platform/dev/ci-sandbox
-    digest: sha256:50d6178f5e53dab75db5e52924de40217cc60c74f9bc10a5ff275f5078acb46f
+    digest: sha256:e7555444eafeb605f147e5b6aa2e3a31240fac7d05fbc04dbfed646d1d18a824
