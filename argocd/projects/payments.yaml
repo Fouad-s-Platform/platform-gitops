@@ -16,13 +16,11 @@ spec:
   clusterResourceWhitelist: []
 
   namespaceResourceWhitelist:
-    - group: apps
-      kind: Deployment
+    - group: argoproj.io
+      kind: Rollout
     - group: ""
       kind: Service
     - group: gateway.networking.k8s.io
       kind: HTTPRoute
     - group: networking.k8s.io
       kind: NetworkPolicy
-    - group: argoproj.io
-      kind: Rollout
