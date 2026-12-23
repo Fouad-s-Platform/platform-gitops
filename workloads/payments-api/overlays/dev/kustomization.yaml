@@ -9,7 +9,12 @@ resources:
   - networkpolicy.yaml
 
 patches:
-  - path: deployment-patch.yaml
+  - path: rollout-patch.yaml
+    target:
+      group: argoproj.io
+      version: v1alpha1
+      kind: Rollout
+      name: payments-api
 
 images:
   - name: payments-api

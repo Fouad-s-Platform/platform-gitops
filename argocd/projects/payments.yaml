@@ -24,3 +24,5 @@ spec:
       kind: HTTPRoute
     - group: networking.k8s.io
       kind: NetworkPolicy
+    - group: argoproj.io
+      kind: Rollout
