@@ -1,0 +1,23 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argo-workflow-templates
+  namespace: argocd
+spec:
+  project: platform
+
+  source:
+    repoURL: https://github.com/Fouad-s-Platform/platform-gitops.git
+    targetRevision: main
+    path: workflows/templates
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: platform-workflows
+
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+      - FailOnSharedResource=true

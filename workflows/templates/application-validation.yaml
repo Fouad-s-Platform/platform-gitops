@@ -1,0 +1,186 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: application-validation
+  namespace: platform-workflows
+  labels:
+    app.kubernetes.io/part-of: fouads-platform
+spec:
+  entrypoint: validate
+  podMetadata:
+    labels:
+      platform.fouads-platform.io/workflow-type: application-validation
+  onExit: report
+  serviceAccountName: application-validator
+  automountServiceAccountToken: true
+
+  activeDeadlineSeconds: 300
+  parallelism: 3
+
+  ttlStrategy:
+    secondsAfterSuccess: 3600
+    secondsAfterFailure: 86400
+
+  podGC:
+    strategy: OnWorkflowSuccess
+
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+
+  arguments:
+    parameters:
+      - name: application-url
+      - name: expected-version
+      - name: expected-environment
+
+  templates:
+    - name: validate
+      dag:
+        tasks:
+          - name: availability
+            template: endpoint-check
+            arguments:
+              parameters:
+                - name: path
+                  value: /
+                - name: check
+                  value: availability
+
+          - name: health
+            dependencies: [availability]
+            template: endpoint-check
+            arguments:
+              parameters:
+                - name: path
+                  value: /healthz
+                - name: check
+                  value: health
+
+          - name: readiness
+            dependencies: [availability]
+            template: endpoint-check
+            arguments:
+              parameters:
+                - name: path
+                  value: /readyz
+                - name: check
+                  value: readiness
+
+          - name: release
+            dependencies: [availability]
+            template: endpoint-check
+            arguments:
+              parameters:
+                - name: path
+                  value: /api
+                - name: check
+                  value: release
+
+    - name: endpoint-check
+      inputs:
+        parameters:
+          - name: path
+          - name: check
+      script:
+        image: python:3.13-slim
+        command: [python]
+        env:
+          - name: APPLICATION_URL
+            value: "{{workflow.parameters.application-url}}"
+          - name: ENDPOINT_PATH
+            value: "{{inputs.parameters.path}}"
+          - name: CHECK_TYPE
+            value: "{{inputs.parameters.check}}"
+          - name: EXPECTED_VERSION
+            value: "{{workflow.parameters.expected-version}}"
+          - name: EXPECTED_ENVIRONMENT
+            value: "{{workflow.parameters.expected-environment}}"
+          - name: PYTHONDONTWRITEBYTECODE
+            value: "1"
+        resources:
+          requests:
+            cpu: 25m
+            memory: 32Mi
+          limits:
+            cpu: 100m
+            memory: 128Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        source: |
+          import json
+          import os
+          import urllib.request
+          import urllib.parse
+
+          base_url = os.environ["APPLICATION_URL"].rstrip("/")
+          path = os.environ["ENDPOINT_PATH"]
+          check = os.environ["CHECK_TYPE"]
+
+          if urllib.parse.urlparse(base_url).scheme != "https":
+              raise ValueError("Application URL must use HTTPS")
+
+          url = base_url + path
+          print(f"Executing {check} validation: {url}")
+
+          with urllib.request.urlopen(url, timeout=15) as response:
+              if response.status != 200:
+                  raise RuntimeError(f"Unexpected HTTP status: {response.status}")
+
+              if check != "availability":
+                  data = json.load(response)
+                  print(json.dumps(data))
+
+                  if check == "health":
+                      assert data.get("status") == "healthy"
+
+                  elif check == "readiness":
+                      assert data.get("status") == "ready"
+
+                  elif check == "release":
+                      assert data.get("version") == os.environ["EXPECTED_VERSION"]
+                      assert data.get("environment") == os.environ["EXPECTED_ENVIRONMENT"]
+
+          print(f"PASS: {check}")
+
+    - name: report
+      container:
+        image: busybox:1.37
+        command: [sh, -c]
+        args:
+          - |
+            echo "Application validation report"
+            echo "Workflow: $WORKFLOW_NAME"
+            echo "Application: $APPLICATION_URL"
+            echo "Expected version: $EXPECTED_VERSION"
+            echo "Expected environment: $EXPECTED_ENVIRONMENT"
+            echo "Validation status: $WORKFLOW_STATUS"
+        env:
+          - name: WORKFLOW_NAME
+            value: "{{workflow.name}}"
+          - name: APPLICATION_URL
+            value: "{{workflow.parameters.application-url}}"
+          - name: EXPECTED_VERSION
+            value: "{{workflow.parameters.expected-version}}"
+          - name: EXPECTED_ENVIRONMENT
+            value: "{{workflow.parameters.expected-environment}}"
+          - name: WORKFLOW_STATUS
+            value: "{{workflow.status}}"
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            cpu: 50m
+            memory: 64Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]

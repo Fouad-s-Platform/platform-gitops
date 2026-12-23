@@ -4,6 +4,7 @@ kind: Kustomization
 namespace: platform-workflows
 
 resources:
+  - networkpolicies.yaml
   - namespace.yaml
   - serviceaccounts.yaml
   - rbac.yaml
