@@ -1,0 +1,61 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: environment-validator-namespace-reader
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    resourceNames: ["payments-api-dev"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: environment-validator-namespace-reader
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: environment-validator-namespace-reader
+subjects:
+  - kind: ServiceAccount
+    name: environment-validator
+    namespace: platform-workflows
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: environment-validator-tenant-reader
+rules:
+  - apiGroups: [""]
+    resources: ["resourcequotas"]
+    resourceNames: ["tenant-quota"]
+    verbs: ["get"]
+
+  - apiGroups: [""]
+    resources: ["limitranges"]
+    resourceNames: ["tenant-limits"]
+    verbs: ["get"]
+
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    resourceNames: ["application"]
+    verbs: ["get"]
+
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies"]
+    resourceNames: ["default-deny", "allow-dns"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: environment-validator-tenant-reader
+  namespace: payments-api-dev
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: environment-validator-tenant-reader
+subjects:
+  - kind: ServiceAccount
+    name: environment-validator
+    namespace: platform-workflows
