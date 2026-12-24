@@ -1,0 +1,526 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: environment-validation
+  namespace: platform-workflows
+  labels:
+    app.kubernetes.io/part-of: fouads-platform
+spec:
+  entrypoint: validate
+  onExit: report
+
+  serviceAccountName: environment-validator
+  automountServiceAccountToken: true
+
+  activeDeadlineSeconds: 300
+  parallelism: 3
+
+  podMetadata:
+    labels:
+      platform.fouads-platform.io/workflow-type: environment-validation
+
+  ttlStrategy:
+    secondsAfterSuccess: 3600
+    secondsAfterFailure: 86400
+
+  podGC:
+    strategy: OnWorkflowSuccess
+
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    seccompProfile:
+      type: RuntimeDefault
+
+  arguments:
+    parameters:
+      - name: target-namespace
+      - name: expected-profile
+
+  templates:
+    - name: validate
+      dag:
+        failFast: false
+        tasks:
+          - name: namespace
+            template: environment-check
+            arguments:
+              parameters:
+                - name: check
+                  value: namespace
+
+          - name: security
+            dependencies: [namespace]
+            template: environment-check
+            arguments:
+              parameters:
+                - name: check
+                  value: security
+
+          - name: quota
+            dependencies: [namespace]
+            template: environment-check
+            arguments:
+              parameters:
+                - name: check
+                  value: quota
+
+          - name: limits
+            dependencies: [namespace]
+            template: environment-check
+            arguments:
+              parameters:
+                - name: check
+                  value: limits
+
+          - name: network
+            dependencies: [namespace]
+            template: environment-check
+            arguments:
+              parameters:
+                - name: check
+                  value: network
+
+    - name: environment-check
+      inputs:
+        parameters:
+          - name: check
+
+      script:
+        image: python:3.13-slim
+        command: [python]
+
+        env:
+          - name: TARGET_NAMESPACE
+            value: "{{workflow.parameters.target-namespace}}"
+          - name: EXPECTED_PROFILE
+            value: "{{workflow.parameters.expected-profile}}"
+          - name: CHECK_TYPE
+            value: "{{inputs.parameters.check}}"
+          - name: PYTHONDONTWRITEBYTECODE
+            value: "1"
+
+        resources:
+          requests:
+            cpu: 25m
+            memory: 32Mi
+          limits:
+            cpu: 100m
+            memory: 128Mi
+
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
+
+        source: |
+          import json
+          import os
+          import re
+          import ssl
+          import urllib.request
+          import urllib.error
+          from decimal import Decimal
+          from pathlib import Path
+
+          namespace = os.environ["TARGET_NAMESPACE"]
+          profile = os.environ["EXPECTED_PROFILE"]
+          check = os.environ["CHECK_TYPE"]
+
+          profiles = {
+              "small": {
+                  "quota": {
+                      "requests.cpu": "100m",
+                      "requests.memory": "256Mi",
+                      "limits.cpu": "250m",
+                      "limits.memory": "512Mi",
+                      "pods": "5",
+                      "persistentvolumeclaims": "1",
+                      "requests.storage": "1Gi",
+                  },
+                  "default": {
+                      "cpu": "50m",
+                      "memory": "96Mi",
+                  },
+                  "defaultRequest": {
+                      "cpu": "20m",
+                      "memory": "48Mi",
+                  },
+              },
+              "medium": {
+                  "quota": {
+                      "requests.cpu": "250m",
+                      "requests.memory": "512Mi",
+                      "limits.cpu": "500m",
+                      "limits.memory": "1Gi",
+                      "pods": "8",
+                      "persistentvolumeclaims": "2",
+                      "requests.storage": "2Gi",
+                  },
+                  "default": {
+                      "cpu": "100m",
+                      "memory": "128Mi",
+                  },
+                  "defaultRequest": {
+                      "cpu": "25m",
+                      "memory": "64Mi",
+                  },
+              },
+              "large": {
+                  "quota": {
+                      "requests.cpu": "500m",
+                      "requests.memory": "1Gi",
+                      "limits.cpu": "1000m",
+                      "limits.memory": "2Gi",
+                      "pods": "12",
+                      "persistentvolumeclaims": "3",
+                      "requests.storage": "5Gi",
+                  },
+                  "default": {
+                      "cpu": "100m",
+                      "memory": "128Mi",
+                  },
+                  "defaultRequest": {
+                      "cpu": "25m",
+                      "memory": "64Mi",
+                  },
+              },
+          }
+
+          def require(condition, message):
+              if not condition:
+                  raise RuntimeError(message)
+
+          require(
+              len(namespace) <= 63
+              and re.fullmatch(
+                  r"[a-z0-9](?:[-a-z0-9]*[a-z0-9])?",
+                  namespace,
+              ),
+              "Invalid target namespace",
+          )
+
+          require(
+              profile in profiles,
+              f"Unsupported resource profile: {profile}",
+          )
+
+          expected = profiles[profile]
+
+          credentials = Path(
+              "/var/run/secrets/kubernetes.io/serviceaccount"
+          )
+
+          token = (credentials / "token").read_text().strip()
+
+          context = ssl.create_default_context(
+              cafile=str(credentials / "ca.crt")
+          )
+
+          def get_resource(path):
+              request = urllib.request.Request(
+                  f"https://kubernetes.default.svc{path}",
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/json",
+                  },
+              )
+
+              try:
+                  with urllib.request.urlopen(
+                      request,
+                      context=context,
+                      timeout=15,
+                  ) as response:
+                      return json.load(response)
+              except urllib.error.HTTPError as error:
+                  raise RuntimeError(
+                      f"Kubernetes API returned HTTP "
+                      f"{error.code} for {path}"
+                  ) from error
+
+          def quantity(value):
+              match = re.fullmatch(
+                  r"([0-9]+(?:\.[0-9]+)?)(m|Ki|Mi|Gi|Ti|k|M|G|T)?",
+                  str(value),
+              )
+
+              require(
+                  match is not None,
+                  f"Unsupported resource quantity: {value}",
+              )
+
+              number, suffix = match.groups()
+
+              factors = {
+                  None: Decimal(1),
+                  "m": Decimal("0.001"),
+                  "Ki": Decimal(1024),
+                  "Mi": Decimal(1024 ** 2),
+                  "Gi": Decimal(1024 ** 3),
+                  "Ti": Decimal(1024 ** 4),
+                  "k": Decimal(1000),
+                  "M": Decimal(1000 ** 2),
+                  "G": Decimal(1000 ** 3),
+                  "T": Decimal(1000 ** 4),
+              }
+
+              return Decimal(number) * factors[suffix]
+
+          def compare_quantities(actual, expected, name):
+              require(
+                  set(actual) == set(expected),
+                  f"{name}: resource keys do not match",
+              )
+
+              for key, value in expected.items():
+                  require(
+                      quantity(actual[key]) == quantity(value),
+                      f"{name}.{key}: expected {value}, "
+                      f"received {actual[key]}",
+                  )
+
+          core = f"/api/v1/namespaces/{namespace}"
+          networking = (
+              "/apis/networking.k8s.io/v1"
+              f"/namespaces/{namespace}"
+          )
+
+          print(f"Executing {check} validation")
+          print(f"Target namespace: {namespace}")
+          print(f"Expected profile: {profile}")
+
+          if check == "namespace":
+              resource = get_resource(core)
+              labels = resource["metadata"].get("labels", {})
+
+              require(
+                  resource.get("status", {}).get("phase") == "Active",
+                  "Namespace is not Active",
+              )
+
+              require(
+                  not resource["metadata"].get("deletionTimestamp"),
+                  "Namespace is being deleted",
+              )
+
+              require(
+                  labels.get("platform.fouads-platform.io/tenant")
+                  == "true",
+                  "Namespace is not a platform tenant",
+              )
+
+              require(
+                  labels.get("app.kubernetes.io/part-of")
+                  == "fouads-platform",
+                  "Invalid platform ownership label",
+              )
+
+              for key in [
+                  "platform.fouads-platform.io/team",
+                  "platform.fouads-platform.io/environment",
+                  "app.kubernetes.io/name",
+              ]:
+                  require(
+                      bool(labels.get(key)),
+                      f"Missing required label: {key}",
+                  )
+
+          elif check == "security":
+              resource = get_resource(core)
+              labels = resource["metadata"].get("labels", {})
+
+              for mode in ["enforce", "audit", "warn"]:
+                  require(
+                      labels.get(
+                          f"pod-security.kubernetes.io/{mode}"
+                      ) == "restricted",
+                      f"Pod Security {mode} must be restricted",
+                  )
+
+                  require(
+                      labels.get(
+                          f"pod-security.kubernetes.io/{mode}-version"
+                      ) == "v1.36",
+                      f"Unexpected Pod Security {mode} version",
+                  )
+
+              account = get_resource(
+                  f"{core}/serviceaccounts/application"
+              )
+
+              require(
+                  account.get("automountServiceAccountToken") is False,
+                  "Application ServiceAccount must disable token automount",
+              )
+
+          elif check == "quota":
+              resource = get_resource(
+                  f"{core}/resourcequotas/tenant-quota"
+              )
+
+              spec = resource["spec"]
+
+              require(
+                  not spec.get("scopes")
+                  and not spec.get("scopeSelector"),
+                  "Unexpected ResourceQuota scope",
+              )
+
+              compare_quantities(
+                  spec.get("hard", {}),
+                  expected["quota"],
+                  "ResourceQuota",
+              )
+
+          elif check == "limits":
+              resource = get_resource(
+                  f"{core}/limitranges/tenant-limits"
+              )
+
+              limits = resource["spec"].get("limits", [])
+
+              require(
+                  len(limits) == 1
+                  and limits[0].get("type") == "Container",
+                  "Expected one Container LimitRange entry",
+              )
+
+              require(
+                  set(limits[0]) == {
+                      "type", "default", "defaultRequest"
+                  },
+                  "Unexpected LimitRange constraints",
+              )
+
+              for field in ["default", "defaultRequest"]:
+                  compare_quantities(
+                      limits[0].get(field, {}),
+                      expected[field],
+                      f"LimitRange.{field}",
+                  )
+
+          elif check == "network":
+              deny = get_resource(
+                  f"{networking}/networkpolicies/default-deny"
+              )["spec"]
+
+              require(
+                  deny.get("podSelector") == {},
+                  "Default-deny must select all Pods",
+              )
+
+              require(
+                  set(deny.get("policyTypes", []))
+                  == {"Ingress", "Egress"},
+                  "Default-deny must cover ingress and egress",
+              )
+
+              require(
+                  not deny.get("ingress")
+                  and not deny.get("egress"),
+                  "Default-deny must not contain allow rules",
+              )
+
+              dns = get_resource(
+                  f"{networking}/networkpolicies/allow-dns"
+              )["spec"]
+
+              require(
+                  dns.get("podSelector") == {},
+                  "DNS policy must select all Pods",
+              )
+
+              require(
+                  set(dns.get("policyTypes", [])) == {"Egress"},
+                  "DNS policy must allow only egress",
+              )
+
+              require(
+                  not dns.get("ingress"),
+                  "Unexpected DNS ingress rules",
+              )
+
+              rules = dns.get("egress", [])
+
+              require(
+                  len(rules) == 1,
+                  "Expected exactly one DNS egress rule",
+              )
+
+              rule = rules[0]
+
+              require(
+                  rule.get("to") == [{
+                      "namespaceSelector": {
+                          "matchLabels": {
+                              "kubernetes.io/metadata.name": "kube-system"
+                          }
+                      },
+                      "podSelector": {
+                          "matchLabels": {
+                              "k8s-app": "kube-dns"
+                          }
+                      },
+                  }],
+                  "DNS traffic must target kube-system DNS Pods",
+              )
+
+              ports = rule.get("ports", [])
+
+              require(
+                  len(ports) == 2
+                  and all(
+                      set(port) == {"protocol", "port"}
+                      for port in ports
+                  )
+                  and {
+                      (port.get("protocol"), port.get("port"))
+                      for port in ports
+                  } == {("UDP", 53), ("TCP", 53)},
+                  "DNS policy must allow only UDP/TCP port 53",
+              )
+
+          else:
+              raise RuntimeError(f"Unsupported check: {check}")
+
+          print(f"PASS: {check} validation")
+
+    - name: report
+      container:
+        image: busybox:1.37
+        command: [sh, -c]
+
+        env:
+          - name: WORKFLOW_NAME
+            value: "{{workflow.name}}"
+          - name: TARGET_NAMESPACE
+            value: "{{workflow.parameters.target-namespace}}"
+          - name: EXPECTED_PROFILE
+            value: "{{workflow.parameters.expected-profile}}"
+          - name: VALIDATION_STATUS
+            value: "{{workflow.status}}"
+
+        args:
+          - |
+            echo "Environment validation report"
+            echo "Workflow: ${WORKFLOW_NAME}"
+            echo "Target namespace: ${TARGET_NAMESPACE}"
+            echo "Expected profile: ${EXPECTED_PROFILE}"
+            echo "Validation status: ${VALIDATION_STATUS}"
+
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            cpu: 50m
+            memory: 64Mi
+
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: [ALL]
