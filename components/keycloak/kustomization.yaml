@@ -6,3 +6,4 @@ resources:
   - postgresql.yaml
   - keycloak.yaml
   - networkpolicies.yaml
+  - httproute.yaml
