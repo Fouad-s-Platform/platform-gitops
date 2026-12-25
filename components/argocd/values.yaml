@@ -117,3 +117,37 @@ extraObjects:
           ports:
             - protocol: TCP
               port: 8080
+  - apiVersion: gateway.networking.k8s.io/v1
+    kind: HTTPRoute
+    metadata:
+      name: argocd
+      namespace: argocd
+    spec:
+      parentRefs:
+        - name: platform-gateway
+          namespace: platform-ingress
+          sectionName: argocd
+      hostnames:
+        - argocd.fouadyasin.me
+      rules:
+        - matches:
+            - path:
+                type: PathPrefix
+                value: /
+          filters:
+            - type: RequestHeaderModifier
+              requestHeaderModifier:
+                set:
+                  - name: X-Forwarded-Proto
+                    value: https
+                  - name: X-Forwarded-Port
+                    value: "443"
+                  - name: X-Forwarded-Host
+                    value: argocd.fouadyasin.me
+                remove:
+                  - Forwarded
+                  - X-Forwarded-For
+                  - X-Forwarded-Prefix
+          backendRefs:
+            - name: argocd-server
+              port: 80
