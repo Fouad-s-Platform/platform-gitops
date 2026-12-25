@@ -65,7 +65,7 @@ notifications:
 
 configs:
   cm:
-    admin.enabled: "true"
+    admin.enabled: "false"
     users.anonymous.enabled: "false"
     url: https://argocd.fouadyasin.me
 
