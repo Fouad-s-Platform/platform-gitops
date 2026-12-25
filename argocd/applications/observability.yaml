@@ -1,0 +1,35 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: observability
+  namespace: argocd
+spec:
+  project: platform
+
+  sources:
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: kube-prometheus-stack
+      targetRevision: "96.10.0"
+      helm:
+        releaseName: observability
+        valueFiles:
+          - $values/components/observability/values.yaml
+
+    - repoURL: https://github.com/Fouad-s-Platform/platform-gitops.git
+      targetRevision: main
+      ref: values
+      path: components/observability/manifests
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: platform-observability
+
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+      - FailOnSharedResource=true

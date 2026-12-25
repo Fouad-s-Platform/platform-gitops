@@ -9,6 +9,7 @@ resources:
   - tekton-triggers.yaml
   - argo-rollouts.yaml
   - keycloak.yaml
+  - observability.yaml
   - argo-workflows.yaml
   - argo-workflows-execution.yaml
   - payments-api-dev.yaml
