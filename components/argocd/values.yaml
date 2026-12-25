@@ -1,7 +1,11 @@
 global:
-  domain: argocd.fouads-platform.test
+  domain: argocd.fouadyasin.me
+  networkPolicy:
+    create: false
 
 controller:
+  networkPolicy:
+    create: true
   replicas: 1
   resources:
     requests:
@@ -24,6 +28,8 @@ server:
       memory: 256Mi
 
 repoServer:
+  networkPolicy:
+    create: true
   replicas: 1
   resources:
     requests:
@@ -34,6 +40,8 @@ repoServer:
       memory: 512Mi
 
 redis:
+  networkPolicy:
+    create: true
   enabled: true
   resources:
     requests:
@@ -58,5 +66,54 @@ notifications:
 configs:
   cm:
     admin.enabled: "true"
+    users.anonymous.enabled: "false"
+    url: https://argocd.fouadyasin.me
+
+    oidc.config: |
+      name: Keycloak
+      issuer: https://auth.fouadyasin.me/realms/fouads-platform
+      clientID: argocd
+      enablePKCEAuthentication: true
+      requestedScopes: ["openid", "profile", "email", "groups"]
+
+  rbac:
+    policy.default: role:authenticated
+    policy.matchMode: glob
+    scopes: "[groups]"
+
+    policy.csv: |
+      g, platform-admins, role:admin
+
+      p, role:payments-developer, projects, get, payments, allow
+      p, role:payments-developer, applications, get, payments/payments-api-dev, allow
+      p, role:payments-developer, logs, get, payments/payments-api-dev, allow
+
+      g, payments-developers, role:payments-developer
+
   params:
-    server.insecure: false
+    server.insecure: true
+
+extraObjects:
+  - apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: argocd-server
+      namespace: argocd
+    spec:
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: argocd-server
+          app.kubernetes.io/instance: argocd
+      policyTypes:
+        - Ingress
+      ingress:
+        - from:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: platform-ingress
+              podSelector:
+                matchLabels:
+                  gateway.networking.k8s.io/gateway-name: platform-gateway
+          ports:
+            - protocol: TCP
+              port: 8080
