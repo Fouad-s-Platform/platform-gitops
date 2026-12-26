@@ -7,6 +7,8 @@ resources:
   - ../../base
   - httproute.yaml
   - networkpolicy.yaml
+  - metrics-service.yaml
+  - metrics-networkpolicy.yaml
 
 patches:
   - path: rollout-patch.yaml
