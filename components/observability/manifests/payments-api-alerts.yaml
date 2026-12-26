@@ -1,0 +1,67 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: payments-api-dev
+  namespace: platform-observability
+  labels:
+    release: observability
+spec:
+  groups:
+    - name: payments-api-dev.rules
+      rules:
+        - alert: PaymentsMetricsTargetsUnavailable
+          expr: |
+            (sum(up{job="payments-api",namespace="payments-api-dev"})
+            or vector(0)) < 2
+          for: 3m
+          labels:
+            severity: warning
+            service: payments-api
+            environment: dev
+          annotations:
+            summary: "Payments API metrics targets unavailable"
+            description: "Fewer than two Payments API replicas are being successfully scraped."
+            dashboard_url: "https://grafana.fouadyasin.me/d/payments-api-dev"
+
+        - alert: PaymentsHighErrorRate
+          expr: |
+            (
+              100 *
+              (
+                sum(rate(http_requests_total{job="payments-api",namespace="payments-api-dev",status=~"5.."}[5m]))
+                or vector(0)
+              )
+              /
+              sum(rate(http_requests_total{job="payments-api",namespace="payments-api-dev"}[5m]))
+            ) > 5
+            and
+            sum(increase(http_requests_total{job="payments-api",namespace="payments-api-dev"}[5m])) >= 20
+          for: 5m
+          labels:
+            severity: critical
+            service: payments-api
+            environment: dev
+          annotations:
+            summary: "Payments API elevated server error rate"
+            description: "The HTTP 5xx error rate has exceeded 5% for five minutes."
+            dashboard_url: "https://grafana.fouadyasin.me/d/payments-api-dev"
+
+        - alert: PaymentsHighLatency
+          expr: |
+            histogram_quantile(
+              0.95,
+              sum by (le) (
+                rate(http_request_duration_seconds_bucket{job="payments-api",namespace="payments-api-dev"}[5m])
+              )
+            ) > 0.25
+            and
+            sum(increase(http_requests_total{job="payments-api",namespace="payments-api-dev"}[5m])) >= 20
+          for: 5m
+          labels:
+            severity: warning
+            service: payments-api
+            environment: dev
+          annotations:
+            summary: "Payments API elevated request latency"
+            description: "P95 application request latency has exceeded 250 milliseconds for five minutes."
+            dashboard_url: "https://grafana.fouadyasin.me/d/payments-api-dev"
