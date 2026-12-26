@@ -88,6 +88,12 @@ grafana:
       cookie_secure: true
       cookie_samesite: lax
 
+    auth:
+      disable_login_form: true
+
+    auth.basic:
+      enabled: false
+
     auth.anonymous:
       enabled: false
 
