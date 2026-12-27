@@ -13,3 +13,4 @@ resources:
   - argo-workflows.yaml
   - argo-workflows-execution.yaml
   - payments-api-dev.yaml
+  - vault.yaml
