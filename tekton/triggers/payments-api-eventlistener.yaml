@@ -51,6 +51,7 @@ spec:
 
       bindings:
         - ref: payments-api
+          kind: TriggerBinding
 
       template:
         ref: payments-api
