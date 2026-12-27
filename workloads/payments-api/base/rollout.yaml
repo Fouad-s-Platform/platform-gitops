@@ -46,6 +46,9 @@ spec:
             - name: http
               containerPort: 8080
               protocol: TCP
+            - name: metrics
+              containerPort: 9091
+              protocol: TCP
           env:
             - name: PYTHONDONTWRITEBYTECODE
               value: "1"
