@@ -40,3 +40,15 @@ spec:
       kind: CustomResourceDefinition
       jsonPointers:
         - /spec/conversion/webhook/clientConfig/caBundle
+
+    - group: ""
+      kind: Secret
+      name: tekton-triggers-core-interceptors-certs
+      namespace: tekton-pipelines
+      jsonPointers:
+        - /data
+
+    - group: triggers.tekton.dev
+      kind: ClusterInterceptor
+      jsonPointers:
+        - /spec/clientConfig/caBundle
