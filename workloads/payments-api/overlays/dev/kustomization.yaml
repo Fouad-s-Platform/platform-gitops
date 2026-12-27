@@ -9,6 +9,7 @@ resources:
   - networkpolicy.yaml
   - metrics-service.yaml
   - metrics-networkpolicy.yaml
+  - analysis-template.yaml
 
 patches:
   - path: rollout-patch.yaml
