@@ -11,4 +11,12 @@ spec:
       component: server
   policyTypes:
     - Ingress
-  ingress: []
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: external-secrets
+              app.kubernetes.io/instance: external-secrets
+      ports:
+        - protocol: TCP
+          port: 8200
