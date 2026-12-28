@@ -1,0 +1,8 @@
+{
+  "bound_service_account_names": ["vault-observability-reader"],
+  "bound_service_account_namespaces": ["platform-observability"],
+  "audience": "vault",
+  "token_policies": ["observability-alertmanager"],
+  "token_ttl": "15m",
+  "token_max_ttl": "1h"
+}
