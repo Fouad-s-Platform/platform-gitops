@@ -127,6 +127,9 @@ alertmanager:
   enabled: true
 
   alertmanagerSpec:
+    alertmanagerConfiguration:
+      name: platform-notifications
+
     replicas: 1
 
     resources:

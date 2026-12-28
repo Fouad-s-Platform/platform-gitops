@@ -1,0 +1,50 @@
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: platform-notifications
+  namespace: platform-observability
+spec:
+  route:
+    receiver: discard
+    groupBy:
+      - alertname
+      - service
+      - environment
+    groupWait: 30s
+    groupInterval: 5m
+    repeatInterval: 4h
+
+    routes:
+      - receiver: discord
+        matchers:
+          - name: service
+            value: payments-api
+            matchType: "="
+          - name: environment
+            value: dev
+            matchType: "="
+          - name: severity
+            value: "warning|critical"
+            matchType: "=~"
+
+  receivers:
+    - name: discard
+
+    - name: discord
+      discordConfigs:
+        - apiURL:
+            name: alertmanager-notification-credentials
+            key: webhook-url
+          sendResolved: true
+          title: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}'
+          message: |
+            {{ range .Alerts }}
+            **{{ .Annotations.summary }}**
+            Severity: {{ .Labels.severity }}
+            Service: {{ .Labels.service }}
+            Environment: {{ .Labels.environment }}
+
+            {{ .Annotations.description }}
+
+            Dashboard: {{ .Annotations.dashboard_url }}
+            {{ end }}
