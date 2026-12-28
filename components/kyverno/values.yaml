@@ -1,0 +1,49 @@
+crds:
+  install: true
+  migration:
+    enabled: false
+
+admissionController:
+  replicas: 2
+
+  serviceAccount:
+    name: kyverno-admission-controller
+
+  container:
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 1000m
+        memory: 512Mi
+
+backgroundController:
+  enabled: false
+
+cleanupController:
+  enabled: false
+
+reportsController:
+  enabled: false
+
+reportsServer:
+  enabled: false
+
+features:
+  admissionReports:
+    enabled: false
+
+  aggregateReports:
+    enabled: false
+
+  policyReports:
+    enabled: false
+
+  backgroundScan:
+    enabled: false
+
+global:
+  extraEnvVars:
+    - name: AWS_EC2_METADATA_DISABLED
+      value: "true"
