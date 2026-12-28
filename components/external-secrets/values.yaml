@@ -38,3 +38,7 @@ certController:
     limits:
       cpu: 150m
       memory: 128Mi
+
+# Delegate token creation through explicit namespaced RBAC
+rbac:
+  serviceAccountTokenCreate: false
