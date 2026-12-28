@@ -19,6 +19,7 @@ spec:
     - repoURL: https://github.com/Fouad-s-Platform/platform-gitops.git
       targetRevision: main
       ref: values
+      path: components/kyverno/manifests
 
   destination:
     server: https://kubernetes.default.svc
