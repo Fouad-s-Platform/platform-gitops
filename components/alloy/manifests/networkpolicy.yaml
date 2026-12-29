@@ -10,6 +10,18 @@ spec:
     matchLabels:
       app.kubernetes.io/name: alloy
       app.kubernetes.io/instance: alloy
+
   policyTypes:
     - Ingress
-  ingress: []
+
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: payments-api-dev
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: payments-api
+      ports:
+        - protocol: TCP
+          port: 4318

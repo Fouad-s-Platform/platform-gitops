@@ -27,12 +27,19 @@ configReloader:
   enabled: false
 
 service:
-  enabled: false
+  enabled: true
+  type: ClusterIP
 
 serviceMonitor:
   enabled: false
 
 alloy:
+  extraPorts:
+    - name: otlp-http
+      port: 4318
+      targetPort: 4318
+      protocol: TCP
+
   clustering:
     enabled: false
 
@@ -118,5 +125,37 @@ alloy:
       loki.write "platform" {
         endpoint {
           url = "http://loki.platform-observability.svc.cluster.local:3100/loki/api/v1/push"
+        }
+      }
+
+      // Distributed tracing pipeline
+
+      otelcol.receiver.otlp "payments" {
+        http {
+          endpoint = "0.0.0.0:4318"
+        }
+
+        output {
+          traces = [otelcol.processor.batch.payments.input]
+        }
+      }
+
+      otelcol.processor.batch "payments" {
+        timeout = "2s"
+        send_batch_size = 512
+        send_batch_max_size = 1024
+
+        output {
+          traces = [otelcol.exporter.otlp.tempo.input]
+        }
+      }
+
+      otelcol.exporter.otlp "tempo" {
+        client {
+          endpoint = "tempo.platform-observability.svc.cluster.local:4317"
+
+          tls {
+            insecure = true
+          }
         }
       }
