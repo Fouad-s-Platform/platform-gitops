@@ -7,6 +7,7 @@ spec:
   description: Trusted platform infrastructure and shared services
 
   sourceRepos:
+    - https://grafana.github.io/helm-charts
     - https://grafana-community.github.io/helm-charts
     - https://github.com/Fouad-s-Platform/platform-gitops.git
     - https://github.com/Fouad-s-Platform/platform-kubernetes.git
