@@ -117,6 +117,14 @@ grafana:
           isDefault: false
           editable: false
 
+        - name: Tempo
+          type: tempo
+          uid: tempo
+          url: http://tempo.platform-observability.svc.cluster.local:3200
+          access: proxy
+          isDefault: false
+          editable: false
+
   grafana.ini:
     server:
       domain: grafana.fouadyasin.me
