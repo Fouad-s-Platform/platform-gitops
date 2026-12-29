@@ -1,0 +1,36 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: loki
+  namespace: argocd
+spec:
+  project: platform
+
+  sources:
+    - repoURL: https://grafana-community.github.io/helm-charts
+      chart: loki
+      targetRevision: "22.8.1"
+      helm:
+        releaseName: loki
+        skipTests: true
+        valueFiles:
+          - $values/components/loki/values.yaml
+
+    - repoURL: https://github.com/Fouad-s-Platform/platform-gitops.git
+      targetRevision: main
+      ref: values
+      path: components/loki/manifests
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: platform-observability
+
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+
+    syncOptions:
+      - ServerSideApply=true
+      - FailOnSharedResource=true
+      - RespectIgnoreDifferences=true
