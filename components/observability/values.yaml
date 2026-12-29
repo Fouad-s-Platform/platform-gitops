@@ -79,6 +79,44 @@ grafana:
         name: grafana-oidc
         key: client-secret
 
+  sidecar:
+    datasources:
+      enabled: false
+
+  datasources:
+    platform.yaml:
+      apiVersion: 1
+      datasources:
+        - name: Prometheus
+          type: prometheus
+          uid: prometheus
+          url: http://observability-kube-prometh-prometheus.platform-observability:9090/
+          access: proxy
+          isDefault: true
+          editable: false
+          jsonData:
+            httpMethod: POST
+            timeInterval: 30s
+
+        - name: Alertmanager
+          type: alertmanager
+          uid: alertmanager
+          url: http://observability-kube-prometh-alertmanager.platform-observability:9093/
+          access: proxy
+          isDefault: false
+          editable: false
+          jsonData:
+            handleGrafanaManagedAlerts: false
+            implementation: prometheus
+
+        - name: Loki
+          type: loki
+          uid: loki
+          url: http://loki.platform-observability.svc.cluster.local:3100
+          access: proxy
+          isDefault: false
+          editable: false
+
   grafana.ini:
     server:
       domain: grafana.fouadyasin.me
