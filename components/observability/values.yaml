@@ -116,6 +116,13 @@ grafana:
           access: proxy
           isDefault: false
           editable: false
+          jsonData:
+            derivedFields:
+              - name: TraceID
+                matcherRegex: 'trace_id=([0-9a-f]{32})'
+                datasourceUid: tempo
+                url: '$${__value.raw}'
+                urlDisplayLabel: View trace
 
         - name: Tempo
           type: tempo
@@ -124,6 +131,18 @@ grafana:
           access: proxy
           isDefault: false
           editable: false
+          jsonData:
+            tracesToLogsV2:
+              datasourceUid: loki
+              spanStartTimeShift: '-1m'
+              spanEndTimeShift: '1m'
+              tags:
+                - key: service.name
+                  value: app
+              filterByTraceID: false
+              filterBySpanID: false
+              customQuery: true
+              query: '{namespace="payments-api-dev", $${__tags}} |= "trace_id=$${__span.traceId}"'
 
   grafana.ini:
     server:
