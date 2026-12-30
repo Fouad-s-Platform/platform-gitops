@@ -23,4 +23,4 @@ patches:
 images:
   - name: payments-api
     newName: 793892628442.dkr.ecr.eu-north-1.amazonaws.com/fouads-platform/dev/ci-sandbox
-    digest: sha256:83a6fda6fa4a189451f0daade1427d20716f9220dd2bb8bcd84bf4ae74d5bd53
+    digest: sha256:9888a884d14b09c0c5e7161c2ad2900e9ca27547f8f12778516a6cd3eb74514e
