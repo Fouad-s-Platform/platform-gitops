@@ -21,3 +21,9 @@
               podTemplateHashValue: Latest
 
     - setWeight: 100
+
+- op: add
+  path: /spec/template/spec/containers/0/env/-
+  value:
+    name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+    value: http://alloy.platform-observability.svc.cluster.local:4318/v1/traces
