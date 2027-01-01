@@ -7,6 +7,7 @@ resources:
   - ../../base
   - httproute.yaml
   - networkpolicy.yaml
+  - ambient-networkpolicy.yaml
   - metrics-service.yaml
   - metrics-networkpolicy.yaml
   - tracing-networkpolicy.yaml

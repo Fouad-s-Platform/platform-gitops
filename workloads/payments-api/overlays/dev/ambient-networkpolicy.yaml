@@ -1,0 +1,32 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-payments-ambient-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: payments-api
+
+  policyTypes:
+    - Ingress
+
+  ingress:
+    # Encrypted HBONE traffic from the platform gateway
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: platform-ingress
+          podSelector:
+            matchLabels:
+              gateway.networking.k8s.io/gateway-name: platform-gateway
+      ports:
+        - protocol: TCP
+          port: 15008
+
+    # Ambient kubelet health probes (IPv4)
+    - from:
+        - ipBlock:
+            cidr: 169.254.7.127/32
+      ports:
+        - protocol: TCP
+          port: 8080
